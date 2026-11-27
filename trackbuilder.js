@@ -126,16 +126,28 @@ class TrackData {
       this.curv[i] = s/(2*W+1);
     }
 
-    // --- elevation profile (loop-periodic harmonics, per-track character) ---
-    const amp = this.def.elev != null ? this.def.elev : 6;
-    const seed = (this.def.id ? this.def.id.length : 5) * 7 + (this.def.round || 1);
-    for (let i = 0; i < SAMPLES; i++) {
-      const u = this.dist[i] / this.length * Math.PI * 2;
-      this.py[i] = amp * (
-        0.55 * Math.sin(u + seed) +
-        0.30 * Math.sin(2*u + seed*1.7) +
-        0.15 * Math.sin(5*u + seed*2.3)
-      );
+    // --- elevation profile ---
+    // BUILD 118: the REAL one where we have it (elevations.js: measured car
+    // heights along a qualifying lap — Eau Rouge, Suzuka's esses, the Red Bull
+    // Ring's climb to T3, Casino Square...). Otherwise loop-periodic harmonics.
+    const prof = (typeof ELEV_PROFILES !== 'undefined' && this.def.id) ? ELEV_PROFILES[this.def.id] : null;
+    if (prof && prof.length > 8) {
+      const M = prof.length;
+      for (let i = 0; i < SAMPLES; i++) {
+        const f = this.dist[i] / this.length * M, k = Math.floor(f) % M, w = f - Math.floor(f);
+        this.py[i] = (prof[k] * (1 - w) + prof[(k + 1) % M] * w) / 10;
+      }
+    } else {
+      const amp = this.def.elev != null ? this.def.elev : 6;
+      const seed = (this.def.id ? this.def.id.length : 5) * 7 + (this.def.round || 1);
+      for (let i = 0; i < SAMPLES; i++) {
+        const u = this.dist[i] / this.length * Math.PI * 2;
+        this.py[i] = amp * (
+          0.55 * Math.sin(u + seed) +
+          0.30 * Math.sin(2*u + seed*1.7) +
+          0.15 * Math.sin(5*u + seed*2.3)
+        );
+      }
     }
     this._fixCrossings();
     // --- camber: corners tilt inward (positive camber) ---
@@ -377,6 +389,83 @@ const THEMES = {
   singapore:   { sky:0x0a1024, fog:[600,2600], sun:0.18, amb:0.42, ambC:0x8090cc, ground:'urban', g1:'#24262e', g2:'#1e2027', turf:0x283228, tree:'palm', treeCount:60, stands:false, buildings:true, buildStyle:'tower', night:true },
 };
 
+// ---- per-track trackside look (BUILD 118) ----
+// Laid over the base theme, so every circuit has its own grass, gravel,
+// run-off, barriers and air. Fields:
+//   ground 'mown' = real cut grass (stripes + worn patches) in g1/g2
+//   gravel  trap colour          runoff 'gravel' | 'tarmac' | 'mixed' | 'none'
+//   paint   painted strip(s) past the kerb on corner exits (hex or [a, b])
+//   barrier 'tyre' (red/white tyre wall) | 'armco' (steel rail + boards)
+//           | 'concrete' (blocks + boards)          boards  board colour
+//   fogC    colour of the air: dust, smog, heat haze (defaults to the sky)
+//   dust    colour of the plume a car throws up off the road (dry only)
+const TRACK_LOOKS = {
+  // Albert Park: autumn parkland round the lake, walls on the park roads
+  australia:  { foliage:[0x2f3f26, 0x3a4a2e, 0x283820, 0x44502f], sky:0x8ec0ec, fog:[700,2600], sunC:0xfff4e2, ground:'mown', g1:'#4f7d34', g2:'#3f6a2a', tree:'broadleaf', treeCount:240, treeNear:30, treeFar:200, treeScale:[0.9,1.4], gravel:0xb9ab8c, runoff:'gravel', barrier:'concrete', boards:0x1d2a44, fogC:0xc4d6e6, dust:0xb8a98a },
+  // Shanghai: humid grey-white haze, bright green, huge tarmac run-offs
+  china:      { sky:0xb3c2cd, fog:[450,1900], sun:0.72, sunC:0xf4f1ea, skyStyle:'broken', ground:'mown', g1:'#4c8a3a', g2:'#3f7a31', tree:'broadleaf', treeCount:90, treeNear:60, treeFar:260, gravel:0xb4a88e, runoff:'tarmac', barrier:'tyre', fogC:0xc9cfd2, dust:0xa89c84 },
+  // Suzuka in April (matched to a pole-lap onboard): straw-dry winter grass,
+  // green-painted run-off past the kerbs, grey gravel, steel rails and dark
+  // boards, low warm afternoon sun through haze, wooded hills
+  japan:      { foliage:[0x2a3514, 0x16300f, 0x2a1d12, 0x2a3514, 0xc7808f, 0x1b3412], sky:0xa9c3dc, fog:[600,2300], sun:0.95, sunC:0xffe2bc, ground:'mown', g1:'#8d7f4c', g2:'#6f6a3c', gravel:0xa89f8e, runoff:'gravel', paint:0x0d4a1e, barrier:'armco', boards:0x1a2440, fogC:0xc9c6bc, dust:0x9c8e70 },
+  // Sakhir at night: desert sand to the horizon, dust in the floodlights
+  bahrain:    { ground:'sand', g1:'#8a7348', g2:'#7a6440', gravel:0xb39a6a, runoff:'tarmac', barrier:'tyre', fogC:0x2a2620, dust:0xb89c6c },
+  // Jeddah: concrete canyon on the corniche
+  saudi:      { barrier:'concrete', boards:0x1b1b2a, fogC:0x141a2c, runoff:'none' },
+  // Miami: hard Florida sun, palms, teal paint on the run-off
+  miami:      { sky:0x82bff0, sun:1.0, sunC:0xfff6e8, ground:'mown', g1:'#4e8f3c', g2:'#3f7d31', runoff:'tarmac', paint:0x066464, barrier:'concrete', boards:0x16324a, tree:'palm', treeCount:90, fogC:0xd6e6f0 },
+  // Montreal: island park, broken cloud, walls close to the road
+  canada:     { sky:0x8dbde8, skyStyle:'broken', ground:'mown', g1:'#4a8436', g2:'#3d7430', tree:'broadleaf', treeCount:300, treeNear:20, treeFar:160, treeScale:[0.9,1.5], gravel:0xb8ad94, runoff:'gravel', barrier:'concrete', boards:0x1c2a40, fogC:0xc8d8e4, dust:0xa49a82 },
+  monaco:     { barrier:'armco', boards:0x1b2340, runoff:'none' },
+  // Catalunya in June: dry Mediterranean scrub, pale gravel, heat haze
+  spain:      { sky:0x9cc6ec, sun:0.95, sunC:0xfff1d8, ground:'mown', g1:'#7c8a48', g2:'#6a7a3c', tree:'pine', treeCount:150, gravel:0xc9bfa6, runoff:'mixed', barrier:'tyre', fogC:0xd8d8cc, fog:[600,2300], dust:0xc2b494 },
+  // Styria: lush alpine meadow, grey limestone gravel, mountain cloud
+  austria:    { skyStyle:'broken', ground:'mown', g1:'#3f7f2e', g2:'#356f27', gravel:0xbab4a6, runoff:'mixed', barrier:'tyre', fogC:0xc5d4e2, dust:0xa8a294 },
+  britain:    { ground:'mown', gravel:0xc6b48c, runoff:'mixed', barrier:'tyre', fogC:0xc2d0de, dust:0xa89a78 },
+  // Spa: deep wet green, grey gravel, rails and boards in the forest
+  belgium:    { ground:'mown', gravel:0xa7a397, runoff:'mixed', barrier:'armco', boards:0x1a2a22, dust:0x8e8a7e },
+  // Hungaroring in high summer: burnt grass, beige gravel, dust and heat haze
+  hungary:    { foliage:[0x34451c, 0x2d3c18, 0x3d4a20, 0x263616], sky:0x9cc8ee, sun:1.0, sunC:0xfff0d0, ground:'mown', g1:'#8a8a4c', g2:'#747a40', tree:'broadleaf', treeCount:260, treeNear:40, treeFar:220, treeScale:[0.8,1.3], gravel:0xcab58c, runoff:'gravel', barrier:'tyre', fogC:0xdcd6c4, fog:[550,2200], dust:0xc4ac80 },
+  // Zandvoort: pale dune sand and marram grass, sea-wind cloud
+  netherlands:{ sky:0x9db9d4, skyStyle:'broken', sunC:0xf2f2ea, ground:'sand', g1:'#c2b48c', g2:'#7d8a52', turf:0x435620, gravel:0xd6c59c, runoff:'gravel', barrier:'tyre', fogC:0xc6d0d8, dust:0xd2c098 },
+  italy:      { ground:'mown', gravel:0xc8b48a, runoff:'gravel', barrier:'armco', boards:0x1a2c22, fogC:0xccd8e4, dust:0xb8a47c },
+  // Madrid in September: dry, bright, dusty city edge
+  madrid:     { sky:0x8fc0ee, sun:1.0, sunC:0xfff0d4, ground:'mown', g1:'#8b8650', g2:'#767240', tree:'broadleaf', treeCount:60, barrier:'concrete', boards:0x1a2238, fogC:0xdcd4c0, runoff:'tarmac' },
+  // Baku: sandstone old town, dusty Caspian haze
+  azerbaijan: { sky:0x9ac0e0, sunC:0xffeccc, g1:'#8a7f6a', g2:'#7a705c', barrier:'concrete', boards:0x1a2238, fogC:0xd6cdb8, runoff:'none' },
+  singapore:  { barrier:'concrete', boards:0x101830, runoff:'none' },
+  // COTA: Texas hill-country grass, red and blue paint on the run-offs
+  usa:        { foliage:[0x2a3a18, 0x34401c, 0x243214, 0x3a4420], sky:0x8cbff0, sun:1.0, sunC:0xfff1d6, ground:'mown', g1:'#8c8a50', g2:'#767a42', tree:'broadleaf', treeCount:90, treeNear:60, treeFar:260, treeScale:[0.7,1.1], gravel:0xc2a77a, runoff:'tarmac', paint:[0x7a0806, 0x061454], barrier:'tyre', fogC:0xd8dccc, dust:0xb89c70 },
+  // Mexico City at 2,200 m: pale smoggy sky, grey gravel, stadium walls
+  mexico:     { sky:0xa9bccb, sunC:0xffefd6, fog:[450,1900], ground:'mown', g1:'#6c8240', g2:'#5c7236', tree:'broadleaf', treeCount:140, gravel:0xa69f90, runoff:'tarmac', barrier:'concrete', boards:0x1a2a3c, fogC:0xc3bdb0, dust:0xa09482 },
+  // Interlagos: green bowl under grey-blue cloud, red earth in the gravel
+  brazil:     { sky:0xa6b4c2, skyStyle:'broken', ground:'mown', g1:'#4f8a3a', g2:'#437b32', tree:'broadleaf', treeCount:160, gravel:0xb39a7a, runoff:'tarmac', barrier:'concrete', boards:0x1b2a3e, fogC:0xbfc6cc, dust:0xa8805c },
+  vegas:      { barrier:'concrete', boards:0x14142a, fogC:0x0e1226, runoff:'none' },
+  // Lusail at night: sand, green astroturf, huge tarmac run-offs
+  qatar:      { ground:'sand', g1:'#9a8458', g2:'#8a7650', turf:0x144a12, gravel:0xc7b080, runoff:'tarmac', barrier:'tyre', fogC:0x2c2a26, dust:0xc0a676 },
+  // Yas Marina: dusk into night, irrigated green against the sand
+  abudhabi:   { ground:'sand', g1:'#8c7a54', g2:'#7c6c4a', turf:0x144a12, gravel:0xc4ad80, runoff:'tarmac', barrier:'concrete', boards:0x101c30, fogC:0x1e2430, dust:0xb8a070 },
+};
+const _lookCache = {};
+// the theme a circuit is actually drawn with: its base theme + its own look
+function themeFor(name, id) {
+  const base = THEMES[name] || THEMES.green;
+  const o = id && TRACK_LOOKS[id];
+  if (!o) return base;
+  const key = (name || 'green') + '@' + id;
+  if (_lookCache[key]) return _lookCache[key];
+  const t = Object.assign({}, base, o);
+  // the synthetic verge strip: a lighter cut of the track's own grass
+  // (material colours are linear, g1 is an sRGB canvas colour)
+  if (o.g1 && o.turf == null) {
+    const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+    const h = parseInt(o.g1.slice(1), 16);
+    const ch = (sh) => Math.min(255, Math.round(lin((h >> sh) & 255) * 1.7 * 255));
+    t.turf = (ch(16) << 16) | (ch(8) << 8) | ch(0);
+  }
+  return (_lookCache[key] = t);
+}
+
 // ------------------------------------------------------------
 // Procedural textures
 // ------------------------------------------------------------
@@ -412,13 +501,16 @@ function skyTex(theme) {
     } else {
       // deeper blue overhead easing into a bright, hazy horizon band — this
       // gradient is what gives distant scenery its sense of depth
+      // A circuit with its own air (dust, smog, heat haze) fades its horizon
+      // into that colour, so the sky meets the fogged scenery without a seam.
+      const hz = theme.fogC != null ? '#' + theme.fogC.toString(16).padStart(6,'0') : null;
       grd.addColorStop(0, '#2f6bb0');
       grd.addColorStop(0.28, '#4a86c8');
       grd.addColorStop(0.55, c);
-      grd.addColorStop(0.70, '#cfe0f0');
-      grd.addColorStop(0.78, '#e8f0f7');
-      grd.addColorStop(0.88, '#dbe7f1');
-      grd.addColorStop(1, c);
+      grd.addColorStop(0.70, hz ? c : '#cfe0f0');
+      grd.addColorStop(0.78, hz || '#e8f0f7');
+      grd.addColorStop(0.88, hz || '#dbe7f1');
+      grd.addColorStop(1, hz || c);
     }
     ctx.fillStyle = grd; ctx.fillRect(0,0,w,h);
     if (clouds) {
@@ -473,7 +565,57 @@ function skyTex(theme) {
   });
 }
 
-function barrierTex(night) {
+// Barrier faces (BUILD 118): the track's own kind of wall. 'armco' = steel
+// rails with dark advertising boards above (Suzuka, Spa, Monza, Monaco);
+// 'concrete' = grey blocks carrying boards (street and park circuits). The
+// boards are generic panels, no real brands. These textures cover only the
+// 1.1 m that stands above the road (see the repeat/offset below), so the
+// rails and panels stay crisp instead of being squeezed into a few pixels.
+function barrierTex(theme) {
+  const night = !!(theme && theme.night);
+  const style = (theme && theme.barrier) || 'tyre';
+  if (style === 'armco' || style === 'concrete') {
+    const hex = c => '#' + c.toString(16).padStart(6, '0');
+    const board = hex(theme.boards != null ? theme.boards : 0x1b2540);
+    const t = canvasTex(128, 64, (ctx, w, h) => {
+      if (style === 'armco') {
+        // boards on top (52%), the double steel rail, dark posts at the foot
+        ctx.fillStyle = board; ctx.fillRect(0, 0, w, h * 0.52);
+        ctx.fillStyle = 'rgba(255,255,255,0.10)'; ctx.fillRect(0, 0, w, h * 0.06);
+        ctx.fillStyle = night ? 'rgba(230,236,245,0.55)' : 'rgba(240,244,250,0.85)';
+        ctx.fillRect(w * 0.10, h * 0.20, w * 0.38, h * 0.12);
+        ctx.fillRect(w * 0.56, h * 0.18, w * 0.10, h * 0.16);
+        ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(w * 0.70, h * 0.22, w * 0.20, h * 0.08);
+        ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(w - 2, 0, 2, h * 0.52);   // board joint
+        const rail = night ? '#7a8088' : '#b8bdc3';
+        ctx.fillStyle = rail; ctx.fillRect(0, h * 0.52, w, h * 0.36);
+        ctx.fillStyle = 'rgba(255,255,255,0.30)'; ctx.fillRect(0, h * 0.54, w, h * 0.04);
+        ctx.fillStyle = 'rgba(0,0,0,0.30)'; ctx.fillRect(0, h * 0.66, w, h * 0.05); ctx.fillRect(0, h * 0.80, w, h * 0.04);
+        ctx.fillStyle = night ? '#1c1e22' : '#2c2e31'; ctx.fillRect(0, h * 0.88, w, h * 0.12);
+        ctx.fillStyle = night ? '#4a4e55' : '#6c7178'; ctx.fillRect(w * 0.48, h * 0.86, 4, h * 0.14);
+      } else {
+        // concrete block face, a board panel bolted on, grime at the foot
+        ctx.fillStyle = night ? '#6a6c70' : '#a8a8a3'; ctx.fillRect(0, 0, w, h);
+        for (let i = 0; i < 260; i++) {
+          ctx.fillStyle = Math.random() < 0.5 ? 'rgba(0,0,0,0.06)' : 'rgba(255,255,255,0.06)';
+          ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+        }
+        ctx.fillStyle = board; ctx.fillRect(w * 0.03, h * 0.10, w * 0.94, h * 0.58);
+        ctx.fillStyle = night ? 'rgba(230,236,245,0.55)' : 'rgba(240,244,250,0.85)';
+        ctx.fillRect(w * 0.12, h * 0.30, w * 0.42, h * 0.16);
+        ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(w * 0.62, h * 0.32, w * 0.24, h * 0.10);
+        const g = ctx.createLinearGradient(0, h * 0.72, 0, h);
+        g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.45)');
+        ctx.fillStyle = g; ctx.fillRect(0, h * 0.72, w, h * 0.28);
+        ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(0, 0, 2, h);           // block joint
+      }
+    });
+    // wall v runs 0..1 from 6 m below the road to 1.1 m above it: map just
+    // the top 1.1 m onto one copy of the texture
+    t.repeat.set(1, 7.1 / 1.1);
+    t.offset.set(0, -6 / 1.1);
+    return t;
+  }
   return canvasTex(64, 32, (ctx,w,h) => {
     ctx.fillStyle = night ? '#31435f' : '#c8342c';
     ctx.fillRect(0,0,w/2,h);
@@ -507,6 +649,32 @@ function asphaltTex() {
       ctx.fillRect(x, 0, 1.5, h);
     }
   }, 1, 40);
+}
+
+// Gravel trap grain: a light speckle sheet multiplied over the trap colour.
+let _gravelTex = null, _apronTex = null;
+function gravelTex() {
+  if (_gravelTex) return _gravelTex;
+  return (_gravelTex = canvasTex(128, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#e6e6e6'; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 3600; i++) {
+      const v = 150 + Math.random() * 105 | 0;
+      ctx.fillStyle = 'rgb(' + v + ',' + v + ',' + v + ')';
+      ctx.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1 + Math.random() * 2);
+    }
+  }));
+}
+// Run-off tarmac: the road's grain without the rubbered line down the middle.
+function apronTex() {
+  if (_apronTex) return _apronTex;
+  return (_apronTex = canvasTex(128, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#3f3f45'; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2600; i++) {
+      const v = 48 + Math.random() * 26;
+      ctx.fillStyle = 'rgb(' + v + ',' + v + ',' + (v + 5) + ')';
+      ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+    }
+  }));
 }
 
 function groundTex(theme) {
@@ -702,7 +870,7 @@ function upNormals(geo, count) {
 // Build all scene meshes for a track. Returns group.
 // ------------------------------------------------------------
 function buildTrackScene(track, scene, themeName) {
-  const theme = THEMES[themeName] || THEMES.green;
+  const theme = themeFor(themeName, track.def && track.def.id);
   const grp = new THREE.Group();
   const N = track.n, hw = track.width/2;
   const boff = track.wallOff + 0.8; // visual barrier just beyond the physics wall
@@ -776,11 +944,12 @@ function buildTrackScene(track, scene, themeName) {
   // roughness map so the rubbered-in inner edge catches the sun.
   const kerbThresh = 0.008;
   const kerbWear = kerbWearTex(), kerbRough = kerbRoughTex();
+  const kerbCols = theme.kerb || [0xd63030, 0xe8e8e8];
   const kerbMatR = new THREE.MeshStandardMaterial({
-    color: 0xd63030, map: kerbWear, roughnessMap: kerbRough,
+    color: kerbCols[0], map: kerbWear, roughnessMap: kerbRough,
     roughness: 1.0, metalness: 0.0, side: THREE.DoubleSide });
   const kerbMatW = new THREE.MeshStandardMaterial({
-    color: 0xe8e8e8, map: kerbWear, roughnessMap: kerbRough,
+    color: kerbCols[1], map: kerbWear, roughnessMap: kerbRough,
     roughness: 1.0, metalness: 0.0, side: THREE.DoubleSide });
   const kerbAcc = { r: {v:[], uv:[], i:[]}, w: {v:[], uv:[], i:[]} };
   let i = 0;
@@ -829,31 +998,74 @@ function buildTrackScene(track, scene, themeName) {
     grp.add(new THREE.Mesh(gg, mat));
   });
 
-  // --- gravel traps outside significant corners (permanent circuits) ---
-  if (!theme.buildings) {
+  // --- run-off outside significant corners (BUILD 118: each track's own) ---
+  // 'gravel' = a trap from just past the verge; 'tarmac' = a paved apron;
+  // 'mixed' = paved first, gravel beyond. 'paint' lays a coloured strip (or
+  // alternating blocks of two colours) over the first metres past the kerb,
+  // like Suzuka's green or the red and blue at COTA. Each surface is merged
+  // into one mesh for the whole lap, and never reaches through a barrier or
+  // into the pit complex.
+  {
+    const style = theme.runoff || (theme.buildings ? 'none' : 'gravel');
+    const lim = boff - 0.35;
+    const P0 = hw + 1.18;
+    const paints = theme.paint == null ? null : (Array.isArray(theme.paint) ? theme.paint : [theme.paint]);
+    const PW = paints ? Math.min(2.4, Math.max(0, lim - P0)) : 0;
+    const bands = [];     // [material, o1, o2, lift, paintIdx]
     const gravelMat = new THREE.MeshStandardMaterial({
-      color: theme.ground === 'sand' ? 0x94805a : 0xc2ad7e,
-      roughness: 1.0, metalness: 0.0, side: THREE.DoubleSide });
-    corners.forEach(({start, end, side}) => {
-      if (end - start < 14) return;
-      const out = -side;
-      const verts2 = [], idx2 = [];
-      let vi = 0;
-      for (let s = start; s <= end; s += 3) {
-        const k = s % N;
-        const o1 = out*(hw + 1.5), o2 = out*(hw + 7.5);
-        verts2.push(
-          track.px[k]+track.nx[k]*o1, H(k,o1)+0.04, track.pz[k]+track.nz[k]*o1,
-          track.px[k]+track.nx[k]*o2, H(k,o2)+0.03, track.pz[k]+track.nz[k]*o2
-        );
-        if (vi > 0) { const a=(vi-1)*2; idx2.push(a,a+1,a+2, a+1,a+3,a+2); }
-        vi++;
+      color: theme.gravel != null ? theme.gravel : (theme.ground === 'sand' ? 0x94805a : 0xc2ad7e),
+      map: gravelTex(), roughness: 1.0, metalness: 0.0, side: THREE.DoubleSide });
+    const apronMat = new THREE.MeshStandardMaterial({
+      map: apronTex(), roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide });
+    apronMat.color.setScalar(ASPHALT_GAIN * 1.1);   // unrubbered: a shade lighter than the line
+    apronMat.envMapIntensity = 0.18;
+    const g0 = P0 + PW;
+    if (style !== 'none') {
+      if (paints && PW > 0.3) paints.forEach((c, pi) => bands.push([new THREE.MeshStandardMaterial({
+        color: c, roughness: 0.75, metalness: 0.0, side: THREE.DoubleSide }), P0, P0 + PW, 0.05, pi, paints.length]));
+      if (style === 'gravel') bands.push([gravelMat, g0, Math.min(hw + 7.5, lim), 0.04]);
+      else if (style === 'tarmac') bands.push([apronMat, g0, Math.min(hw + 8.4, lim), 0.045]);
+      else if (style === 'mixed') {
+        const mid = Math.min(hw + 4.2, lim);
+        bands.push([apronMat, g0, mid, 0.045]);
+        bands.push([gravelMat, mid, Math.min(hw + 8.0, lim), 0.04]);
       }
+    }
+    const pitSide = (k, lat) => {
+      if (typeof inPitComplex !== 'function') return false;
+      try { return inPitComplex(track, k, lat); } catch (e) { return false; }
+    };
+    bands.forEach(([mat, o1, o2, lift, pi, np]) => {
+      if (o2 - o1 < 0.25) return;
+      const V = [], UV = [], I = [];
+      const a = (side) => -side * o1, b = (side) => -side * o2;
+      corners.forEach(({start, end, side}) => {
+        if (end - start < 12) return;
+        const oa = a(side), ob = b(side);
+        for (let s = start - 3; s < end + 8; s += 3) {
+          // two-colour paint: alternating blocks, one 3-sample quad each
+          if (np > 1 && (Math.floor((s - start + 3) / 3) % np) !== pi) continue;
+          const k = ((s % N) + N) % N, k2 = ((s + 3) % N + N) % N;
+          if (pitSide(k, ob) || pitSide(k2, ob)) continue;
+          const vi = V.length / 3;
+          for (const kk of [k, k2]) {
+            V.push(track.px[kk]+track.nx[kk]*oa, H(kk,oa)+lift, track.pz[kk]+track.nz[kk]*oa,
+                   track.px[kk]+track.nx[kk]*ob, H(kk,ob)+lift-0.01, track.pz[kk]+track.nz[kk]*ob);
+            const along = track.dist[kk] / 4;
+            UV.push(o1 / 4, along, o2 / 4, along);
+          }
+          I.push(vi, vi+1, vi+2, vi+1, vi+3, vi+2);
+        }
+      });
+      if (!I.length) return;
       const gg = new THREE.BufferGeometry();
-      gg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(verts2),3));
-      gg.setIndex(idx2);
-      upNormals(gg, vi*2);
-      grp.add(new THREE.Mesh(gg, gravelMat));
+      gg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(V), 3));
+      gg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(UV), 2));
+      gg.setIndex(I);
+      upNormals(gg, V.length / 3);
+      const m = new THREE.Mesh(gg, mat);
+      m.userData.ground = true;
+      grp.add(m);
     });
   }
 
@@ -1128,7 +1340,7 @@ function buildTrackScene(track, scene, themeName) {
   }
 
   // --- barriers (striped) + catch fencing, following elevation ---
-  const bTex = barrierTex(theme.night);
+  const bTex = barrierTex(theme);
   function wallStrip(off, y1, y2, mat, uvScale, offFn) {
     const v = new Float32Array((N+1)*2*3);
     const uv2 = new Float32Array((N+1)*2*2);
@@ -1374,7 +1586,7 @@ function buildTrackScene(track, scene, themeName) {
       const broad = theme.tree === 'mixed' ? positions.filter(p => p[4] >= 0.4) : positions;
       const crownG = new THREE.IcosahedronGeometry(4.2, 0);
       const trunkG = new THREE.CylinderGeometry(0.35, 0.55, 5, 5);
-      const greens = [0x1f4a1c, 0x29561f, 0x1b3f18, 0x335f26];
+      const greens = theme.foliage || [0x1f4a1c, 0x29561f, 0x1b3f18, 0x335f26];
       const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshStandardMaterial({ color: 0x4c3a28, roughness: 0.95 }), broad.length);
       const crowns = new THREE.InstancedMesh(crownG, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }), broad.length);
       const col = new THREE.Color();

@@ -157,7 +157,7 @@ function setupComposer() {
 let envRT = null;
 function setupEnvironment(themeName) {
   try {
-    const th = THEMES[themeName] || THEMES.green;
+    const th = themeFor(themeName, G.trackDef && G.trackDef.id);
     const pmrem = new THREE.PMREMGenerator(renderer);
     const envScene = new THREE.Scene();
     envScene.add(new THREE.Mesh(
@@ -183,7 +183,8 @@ scene.fog = new THREE.Fog(0x87b5e0, 500, 1600);
 // so the steering wheel isn't clipped away; every other view keeps 1 m,
 // because at 0.25 m the T-cam starts drawing the airbox and engine cover that
 // sit right in front of it — a block filling the middle of the screen.
-const NEAR_COCKPIT = 0.25, NEAR_DEFAULT = 1;
+const NEAR_COCKPIT = 0.25, NEAR_DEFAULT = 1, NEAR_TCAM = 0.2;
+const tcUp = new THREE.Vector3(), tcLook = new THREE.Vector3();
 const camera = new THREE.PerspectiveCamera(72, VW()/VH(), NEAR_DEFAULT, 3000);
 
 // now that scene and camera exist, the post-processing chain can be built
@@ -377,9 +378,10 @@ const hemi = new THREE.HemisphereLight(0xbfd8ff, 0x3a5a2a, 0.25);
 scene.add(hemi);
 
 function applyTheme(themeName) {
-  const th = THEMES[themeName] || THEMES.green;
+  const th = themeFor(themeName, G.trackDef && G.trackDef.id);
   scene.background = new THREE.Color(th.sky);
-  scene.fog = new THREE.Fog(th.sky, th.fog[0], th.fog[1]);
+  // the track's own air: dust, smog or heat haze where it has one
+  scene.fog = new THREE.Fog(th.fogC != null ? th.fogC : th.sky, th.fog[0], th.fog[1]);
   sun.intensity = th.sun;
   sun.color.setHex(th.sunC || 0xffffff);
   // The light levels were set when everything was MeshLambertMaterial, which
@@ -563,7 +565,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Escape') togglePause();
   if (e.code === 'KeyC' && G.state === 'driving') {
     G.camMode = (G.camMode+1)%4;
-    const names = ['CHASE CAM','COCKPIT CAM','T-CAM','BROADCAST CAM'];
+    const names = ['CHASE CAM','COCKPIT CAM','ONBOARD (T-CAM)','BROADCAST CAM'];
     showBanner(names[G.camMode], 1, '#6fa0ff');
   }
   if (e.code === 'KeyT' && G.state === 'driving') {
@@ -1316,7 +1318,7 @@ function mixHex(a, b, t) {
   return (Math.round(ar+(br-ar)*t)<<16) | (Math.round(ag+(bg-ag)*t)<<8) | Math.round(ab+(bb-ab)*t);
 }
 function applyWeatherVisuals() {
-  const th = THEMES[G.trackDef.theme] || THEMES.green;
+  const th = themeFor(G.trackDef.theme, G.trackDef.id);
   const wet = G.weather.wetness;
   if (wet < 0.05) { applyTheme(G.trackDef.theme); return; }
   const k = Math.min(1, wet);
@@ -1324,7 +1326,7 @@ function applyWeatherVisuals() {
   sun.intensity = th.sun * (1 - 0.60*k);
   ambient.intensity = th.amb * (1 - 0.22*k);
   // denser fog pulled in close = real reduced visibility (spray-like) in heavy rain
-  scene.fog = new THREE.Fog(mixHex(th.sky, grey, 0.6*k), th.fog[0]*(1-0.45*k), th.fog[1]*(1-0.55*k));
+  scene.fog = new THREE.Fog(mixHex(th.fogC != null ? th.fogC : th.sky, grey, 0.6*k), th.fog[0]*(1-0.45*k), th.fog[1]*(1-0.55*k));
   scene.background = new THREE.Color(mixHex(th.sky, grey, 0.6*k));
 }
 
@@ -1425,6 +1427,103 @@ function updateRain(dt) {
   rainMesh.geometry.attributes.position.needsUpdate = true;
 }
 buildRain();
+
+// ---------- off-track dust (BUILD 118) ----------
+// A car that drops wheels onto the grass, gravel or sand of a dry circuit
+// throws up a plume in the colour of that track's ground (theme.dust): pale
+// sand at Sakhir and Zandvoort, red earth at Interlagos, grey at Spa. Soft
+// round points that swell and fade; street circuits without a dust colour
+// stay clean, and rain damps it out.
+const DUST_N = LOWQ ? 140 : 280;
+let dust = null;
+function buildDust() {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(DUST_N * 3), 3));
+  geo.setAttribute('alpha', new THREE.BufferAttribute(new Float32Array(DUST_N), 1));
+  geo.setAttribute('size', new THREE.BufferAttribute(new Float32Array(DUST_N), 1));
+  const mat = new THREE.ShaderMaterial({
+    uniforms: { color: { value: new THREE.Color(0xb8a27a) }, scale: { value: 400 } },
+    vertexShader:
+      'attribute float alpha; attribute float size; varying float vA; uniform float scale;\n' +
+      'void main() { vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1.0);\n' +
+      '  gl_PointSize = alpha > 0.0 ? size * scale / max(1.0, -mv.z) : 0.0;\n' +
+      '  gl_Position = projectionMatrix * mv; }',
+    fragmentShader:
+      'uniform vec3 color; varying float vA;\n' +
+      'void main() { vec2 d = gl_PointCoord - 0.5; float r = dot(d, d) * 4.0;\n' +
+      '  if (r > 1.0) discard; float f = 1.0 - r; gl_FragColor = vec4(color, vA * f * f); }',
+    transparent: true, depthWrite: false });
+  dust = new THREE.Points(geo, mat);
+  dust.frustumCulled = false;
+  dust.visible = false;
+  dust.userData = { vel: new Float32Array(DUST_N * 3), life: new Float32Array(DUST_N), max: new Float32Array(DUST_N),
+    grow: new Float32Array(DUST_N), next: 0, key: null, on: false };
+  scene.add(dust);
+}
+function updateDust(dt) {
+  if (!dust || !G.trackDef) return;
+  const u = dust.userData;
+  // colour follows the circuit (night: the plume sits in floodlight, darker)
+  const key = G.trackDef.id + ':' + G.trackDef.theme;
+  if (u.key !== key) {
+    u.key = key;
+    const th = themeFor(G.trackDef.theme, G.trackDef.id);
+    u.on = th.dust != null || !th.buildings;
+    dust.material.uniforms.color.value.setHex(th.dust != null ? th.dust : 0xa89a80).multiplyScalar(th.night ? 0.6 : 1);
+    u.life.fill(0); u.max.fill(0);
+  }
+  const live = G.state === 'driving' || G.state === 'countdown';
+  if (!live || !u.on || dt <= 0) { dust.visible = false; return; }
+  dt = Math.min(dt, 0.05);
+  const pos = dust.geometry.attributes.position.array, al = dust.geometry.attributes.alpha.array, sz = dust.geometry.attributes.size.array;
+  const wet = (G.weather && G.weather.wetness) || 0;
+  const damp = Math.max(0, 1 - wet * 4);
+  const cx = camera.position.x, cz = camera.position.z;
+  if (damp > 0) {
+    for (const c of G.cars) {
+      const p = c.phys;
+      if (!p || c.retired || !p.offTrack || p.speed < 10 || !c.mesh) { if (c) c._dustAcc = 0; continue; }
+      const dx = p.x - cx, dz = p.z - cz;
+      if (dx * dx + dz * dz > 280 * 280) continue;
+      c._dustAcc = (c._dustAcc || 0) + dt * Math.min(70, p.speed * 1.1) * damp;
+      const fx = Math.sin(p.heading), fz = Math.cos(p.heading);
+      while (c._dustAcc >= 1) {
+        c._dustAcc -= 1;
+        const i = u.next; u.next = (u.next + 1) % DUST_N;
+        const side = (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 0.4);
+        pos[i*3]   = c.mesh.position.x - fx * 1.9 + fz * side;
+        pos[i*3+1] = c.mesh.position.y + 0.25;
+        pos[i*3+2] = c.mesh.position.z - fz * 1.9 - fx * side;
+        const back = p.speed * (0.10 + Math.random() * 0.10);
+        u.vel[i*3]   = fx * back * 0.35 + fz * side * (1 + Math.random() * 2) + (Math.random() - 0.5) * 2;
+        u.vel[i*3+1] = 1.2 + Math.random() * 2.6;
+        u.vel[i*3+2] = fz * back * 0.35 - fx * side * (1 + Math.random() * 2) + (Math.random() - 0.5) * 2;
+        u.life[i] = 0; u.max[i] = 1.2 + Math.random() * 1.4;
+        u.grow[i] = 3.5 + Math.random() * 3.5;
+      }
+    }
+  }
+  let any = false;
+  const drag = Math.exp(-1.8 * dt);
+  for (let i = 0; i < DUST_N; i++) {
+    if (u.max[i] <= 0) { al[i] = 0; continue; }
+    u.life[i] += dt;
+    const t = u.life[i] / u.max[i];
+    if (t >= 1) { u.max[i] = 0; al[i] = 0; continue; }
+    any = true;
+    u.vel[i*3] *= drag; u.vel[i*3+2] *= drag; u.vel[i*3+1] = u.vel[i*3+1] * drag - 0.4 * dt;
+    pos[i*3] += u.vel[i*3] * dt; pos[i*3+1] += u.vel[i*3+1] * dt; pos[i*3+2] += u.vel[i*3+2] * dt;
+    al[i] = 0.42 * Math.min(1, t * 8) * Math.pow(1 - t, 1.3);
+    sz[i] = 0.9 + u.grow[i] * Math.sqrt(t);
+  }
+  dust.visible = any;
+  if (!any) return;
+  dust.material.uniforms.scale.value = renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360));
+  dust.geometry.attributes.position.needsUpdate = true;
+  dust.geometry.attributes.alpha.needsUpdate = true;
+  dust.geometry.attributes.size.needsUpdate = true;
+}
+buildDust();
 
 const QUALI_TIME = 300; // qualifying session length in seconds (F1-style clock)
 
@@ -3517,18 +3616,27 @@ function updateCamera(dt) {
     }
     camera.fov = 68;
   } else if (G.camMode === 2) {
-    // T-cam onboard, mounted higher and further back than before so the halo,
-    // mirrors, nose and front wheels are all in shot rather than just the top
-    // of the helmet. Looks down more steeply, which also brings the top of the
-    // wheel and the driver's hands into frame either side of the helmet.
-    camera.position.set(p.x - sx*1.05 * CAR_SCALE, baseY + 1.66 * CAR_SCALE, p.z - cz*1.05 * CAR_SCALE);
-    camera.lookAt(p.x + sx*17, baseY + 0.30, p.z + cz*17);
-    camera.rotation.z += -p.steer * 0.022;
-    if (p.speed > 55 && !REDUCED_MOTION) {
-      const sh = (p.speed-55)*0.0005;
-      camera.position.y += Math.sin(performance.now() * 0.025) * sh * 0.3;
+    // BUILD 118: the real T-cam — on top of the airbox, right behind the
+    // driver's head, looking forward and down through the halo: helmet at the
+    // bottom of the screen, the halo hoop across the middle, front tyres either
+    // side, horizon high up. Bolted to the car, so it pitches over crests and
+    // into compressions and rolls with the camber (Eau Rouge, Suzuka's esses).
+    const m = G.player.mesh;
+    m.updateMatrixWorld();
+    camTmp.set(0, 1.30 * CAR_SCALE, 0.04 * CAR_SCALE);
+    m.localToWorld(camTmp);
+    camera.position.copy(camTmp);
+    if (p.speed > 40 && !REDUCED_MOTION) {     // engine and kerb buzz through the chassis
+      const sh = (p.speed - 40) * 0.00018, tt = performance.now() * 0.001;
+      camera.position.y += Math.sin(tt * 31) * sh + Math.sin(tt * 53) * sh * 0.5;
     }
-    camera.fov = 64;
+    tcUp.set(0, 1, 0).applyQuaternion(m.quaternion);
+    camera.up.copy(tcUp);
+    tcLook.set(0, (1.30 - 6.53) * CAR_SCALE, 14.04 * CAR_SCALE);
+    m.localToWorld(tcLook);
+    camera.lookAt(tcLook);
+    camera.up.set(0, 1, 0);
+    camera.fov = 72;
   } else {
     // Broadcast chase: wide and high enough to hold the whole car in frame so
     // the livery reads, but it tracks the car like a chase cam and is meant to
@@ -3551,7 +3659,7 @@ function updateCamera(dt) {
   }
   // only the cockpit gets the close near plane; the others keep 1 m so
   // bodywork sitting right in front of the lens stays clipped out of frame
-  camera.near = (G.camMode === 1) ? NEAR_COCKPIT : NEAR_DEFAULT;
+  camera.near = G.camMode === 2 ? NEAR_TCAM : (G.camMode === 1) ? NEAR_COCKPIT : NEAR_DEFAULT;
   camera.updateProjectionMatrix();
 }
 
@@ -3716,7 +3824,7 @@ function updatePitApproach(c) {
 
 // FIA: a drive-through must be served within three laps of being notified,
 // and one handed out too late to serve becomes 20 s on race time. You pick
-// the lap (BUILD 117 — it used to steer you straight in); the AI serves at once.
+// the lap (BUILD 118 — it used to steer you straight in); the AI serves at once.
 const DT_LAPS = 3;
 function orderDriveThrough(car, reason) {
   if (car.finished || car.driveThroughServed || car.driveThrough) return;
@@ -4166,6 +4274,7 @@ function frame(now) {
   updateCamera(rawDt);
   if (G.player) updateSunRig(G.player.phys.x, G.player.phys.z);
   updateRain(rawDt);
+  updateDust(rawDt);
   updateHUD();
   updatePitUI();
 
@@ -4761,7 +4870,7 @@ function stepSim(dt) {
     }
   }
   updateWeather(dt);
-  if (started && G.mode === 'qualify') qualiSimStep(dt);   // the AI's live runs (BUILD 117)
+  if (started && G.mode === 'qualify') qualiSimStep(dt);   // the AI's live runs (BUILD 118)
   const pitsOpen = G.mode === 'race' && G.raceLaps > 20;
   // cars in the pit are ghosts: other cars' AI ignores them entirely
   const physList = [];
@@ -4993,5 +5102,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 117';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 118';
 })();
