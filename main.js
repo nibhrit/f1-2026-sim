@@ -184,7 +184,7 @@ scene.fog = new THREE.Fog(0x87b5e0, 500, 1600);
 // because at 0.25 m the T-cam starts drawing the airbox and engine cover that
 // sit right in front of it — a block filling the middle of the screen.
 const NEAR_COCKPIT = 0.25, NEAR_DEFAULT = 1, NEAR_TCAM = 0.2;
-const tcUp = new THREE.Vector3(), tcLook = new THREE.Vector3();
+const tcUp = new THREE.Vector3(), tcLook = new THREE.Vector3(), tcWorldUp = new THREE.Vector3(0, 1, 0);
 const camera = new THREE.PerspectiveCamera(72, VW()/VH(), NEAR_DEFAULT, 3000);
 
 // now that scene and camera exist, the post-processing chain can be built
@@ -3616,27 +3616,30 @@ function updateCamera(dt) {
     }
     camera.fov = 68;
   } else if (G.camMode === 2) {
-    // BUILD 118: the real T-cam — on top of the airbox, right behind the
-    // driver's head, looking forward and down through the halo: helmet at the
-    // bottom of the screen, the halo hoop across the middle, front tyres either
-    // side, horizon high up. Bolted to the car, so it pitches over crests and
-    // into compressions and rolls with the camber (Eau Rouge, Suzuka's esses).
+    // The T-cam: on top of the airbox, right behind the driver's head, looking
+    // forward and down through the halo: helmet at the bottom of the screen,
+    // the halo hoop across the middle, front tyres either side. Bolted to the
+    // car, so it pitches over crests and into compressions (Eau Rouge).
+    // BUILD 119, steadier: no artificial buzz (the cockpit shivered in frame
+    // and the far track blurred), the body's pitch and roll are eased (see the
+    // mesh update), and the horizon is half-locked: the camera takes only
+    // half of the car's roll, like a stabilised broadcast mount.
+    // Hold V: the rear-facing T-cam, over the engine cover to the rear wing.
     const m = G.player.mesh;
     m.updateMatrixWorld();
-    camTmp.set(0, 1.30 * CAR_SCALE, 0.04 * CAR_SCALE);
+    const lookBack = back < 0;
+    if (lookBack) camTmp.set(0, 1.34 * CAR_SCALE, -0.02 * CAR_SCALE);
+    else camTmp.set(0, 1.30 * CAR_SCALE, 0.04 * CAR_SCALE);
     m.localToWorld(camTmp);
     camera.position.copy(camTmp);
-    if (p.speed > 40 && !REDUCED_MOTION) {     // engine and kerb buzz through the chassis
-      const sh = (p.speed - 40) * 0.00018, tt = performance.now() * 0.001;
-      camera.position.y += Math.sin(tt * 31) * sh + Math.sin(tt * 53) * sh * 0.5;
-    }
-    tcUp.set(0, 1, 0).applyQuaternion(m.quaternion);
+    tcUp.set(0, 1, 0).applyQuaternion(m.quaternion).lerp(tcWorldUp, 0.5).normalize();
     camera.up.copy(tcUp);
-    tcLook.set(0, (1.30 - 6.53) * CAR_SCALE, 14.04 * CAR_SCALE);
+    if (lookBack) tcLook.set(0, 1.0 * CAR_SCALE, -14 * CAR_SCALE);
+    else tcLook.set(0, (1.30 - 6.53) * CAR_SCALE, 14.04 * CAR_SCALE);
     m.localToWorld(tcLook);
     camera.lookAt(tcLook);
     camera.up.set(0, 1, 0);
-    camera.fov = 72;
+    camera.fov = lookBack ? 64 : 72;
   } else {
     // Broadcast chase: wide and high enough to hold the whole car in frame so
     // the livery reads, but it tracks the car like a chase cam and is meant to
@@ -4199,8 +4202,16 @@ function frame(now) {
     // pitch with track gradient, roll with camber
     const iA = (p.trackIdx+5) % trk.n, iB = (p.trackIdx-5+trk.n) % trk.n;
     const slope = (trk.py[iA]-trk.py[iB]) / (10 * trk.length / trk.n);
-    c.mesh.rotation.x = Math.atan(slope) * (p.speed > 1 ? 1 : 0);
-    c.mesh.rotation.z = Math.atan(trk.bank[p.trackIdx]);
+    // BUILD 119: pitch and roll are eased, not snapped. Both were read off the
+    // nearest track sample, so the body stepped every 1.6 m — camber changes
+    // jumped up to 5 degrees in one frame. Invisible from the chase cam,
+    // but bolted to the T-cam it shook the horizon. Eased over ~0.15 s.
+    const tgtP = Math.atan(slope) * (p.speed > 1 ? 1 : 0), tgtR = Math.atan(trk.bank[p.trackIdx]);
+    const kE = 1 - Math.exp(-rawDt * 7);
+    if (c._visP == null || Math.abs(tgtP - c._visP) > 0.6 || Math.abs(tgtR - c._visR) > 0.6) { c._visP = tgtP; c._visR = tgtR; }
+    else { c._visP += (tgtP - c._visP) * kE; c._visR += (tgtR - c._visR) * kE; }
+    c.mesh.rotation.x = c._visP;
+    c.mesh.rotation.z = c._visR;
     // Wheels roll at the real rate (speed / radius, per real frame time). They
     // used to step a fixed angle per frame, which at racing speed aliased into a
     // wheel that looked frozen. The sidewall band carries marks so the roll is
@@ -4320,7 +4331,10 @@ function frame(now) {
   if (composer) {
     // Speed blur: starts later (55 m/s ≈ 200 km/h, not 126) and peaks at a
     // third of what it did. The old 0.35 smeared the whole frame.
-    if (blurPass) blurPass.uniforms.strength.value = REDUCED_MOTION ? 0 :
+    // BUILD 119: none from the onboard cameras. A radial smear centred on the
+    // screen also smeared the halo, helmet and nose (which don't move relative
+    // to an onboard lens) and the braking boards you need to read.
+    if (blurPass) blurPass.uniforms.strength.value = (REDUCED_MOTION || G.camMode === 1 || G.camMode === 2) ? 0 :
       Math.max(0, (G.player.phys.speed - 55) / 90) * 0.12;
     composer.render();
   } else {
@@ -5102,5 +5116,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 118';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 119';
 })();
