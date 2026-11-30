@@ -185,6 +185,7 @@ scene.fog = new THREE.Fog(0x87b5e0, 500, 1600);
 // sit right in front of it — a block filling the middle of the screen.
 const NEAR_COCKPIT = 0.25, NEAR_DEFAULT = 1, NEAR_TCAM = 0.2;
 const tcUp = new THREE.Vector3(), tcLook = new THREE.Vector3(), tcWorldUp = new THREE.Vector3(0, 1, 0);
+const poseTmp = { pitch: 0, roll: 0 };
 const camera = new THREE.PerspectiveCamera(72, VW()/VH(), NEAR_DEFAULT, 3000);
 
 // now that scene and camera exist, the post-processing chain can be built
@@ -4199,17 +4200,13 @@ function frame(now) {
     c.mesh.position.set(p.x, y, p.z);
     c.mesh.rotation.order = 'YXZ';
     c.mesh.rotation.y = p.heading;
-    // pitch with track gradient, roll with camber
-    const iA = (p.trackIdx+5) % trk.n, iB = (p.trackIdx-5+trk.n) % trk.n;
-    const slope = (trk.py[iA]-trk.py[iB]) / (10 * trk.length / trk.n);
-    // BUILD 119: pitch and roll are eased, not snapped. Both were read off the
-    // nearest track sample, so the body stepped every 1.6 m — camber changes
-    // jumped up to 5 degrees in one frame. Invisible from the chase cam,
-    // but bolted to the T-cam it shook the horizon. Eased over ~0.15 s.
-    const tgtP = Math.atan(slope) * (p.speed > 1 ? 1 : 0), tgtR = Math.atan(trk.bank[p.trackIdx]);
-    const kE = 1 - Math.exp(-rawDt * 7);
-    if (c._visP == null || Math.abs(tgtP - c._visP) > 0.6 || Math.abs(tgtR - c._visR) > 0.6) { c._visP = tgtP; c._visR = tgtR; }
-    else { c._visP += (tgtP - c._visP) * kE; c._visR += (tgtR - c._visR) * kE; }
+    // Pitch and roll from the road under the axles and wheels (BUILD 120):
+    // the car sits flat on the surface up and down hills and over camber.
+    // A light ease (~0.05 s) only takes the edge off sample-to-sample steps.
+    trk.carPose(p.x, p.z, p.heading, p.trackIdx, poseTmp);
+    const kE = 1 - Math.exp(-rawDt * 20);
+    if (c._visP == null || Math.abs(poseTmp.pitch - c._visP) > 0.5 || Math.abs(poseTmp.roll - c._visR) > 0.5) { c._visP = poseTmp.pitch; c._visR = poseTmp.roll; }
+    else { c._visP += (poseTmp.pitch - c._visP) * kE; c._visR += (poseTmp.roll - c._visR) * kE; }
     c.mesh.rotation.x = c._visP;
     c.mesh.rotation.z = c._visR;
     // Wheels roll at the real rate (speed / radius, per real frame time). They
@@ -5116,5 +5113,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 119';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 120';
 })();

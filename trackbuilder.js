@@ -151,9 +151,20 @@ class TrackData {
     }
     this._fixCrossings();
     // --- camber: corners tilt inward (positive camber) ---
+    // BUILD 120: eased along the lap (triangular window, ~±20 m). Read raw
+    // off the sample curvature it flipped from +4 to -0.5 degrees between
+    // neighbouring samples at corner changes: a twist in the road a rigid
+    // car could not sit on. Visual only: physics never reads the camber.
+    const rawB = new Float32Array(SAMPLES);
+    for (let i = 0; i < SAMPLES; i++) rawB[i] = Math.max(-0.07, Math.min(0.07, this.curv[i] * 8));
+    const BW = Math.max(4, Math.round(20 / (this.length / SAMPLES)));
     for (let i = 0; i < SAMPLES; i++) {
-      let b = this.curv[i] * 8;
-      this.bank[i] = Math.max(-0.07, Math.min(0.07, b));
+      let acc = 0, wsum = 0;
+      for (let o = -BW; o <= BW; o++) {
+        const w = BW + 1 - Math.abs(o);
+        acc += rawB[(i + o + SAMPLES) % SAMPLES] * w; wsum += w;
+      }
+      this.bank[i] = acc / wsum;
     }
   }
 
@@ -361,6 +372,23 @@ class TrackData {
     const bank = this.bank[idx]*(1-w) + this.bank[j]*w;
     const lat = dx*this.nx[idx] + dz*this.nz[idx];
     return py - bank * Math.max(-this.width, Math.min(this.width, lat));
+  }
+
+  // Body pitch and roll for a car sitting on the road (BUILD 120). Read off
+  // the road height under the real axles and wheels, so the car lies flat on
+  // the surface over crests, dips and camber. (It used to take the slope over
+  // a 16 m window with the pitch sign reversed: uphill the nose dug into the
+  // road, downhill it reared up.) Three.js 'YXZ' euler: +x pitches the nose
+  // DOWN, +z lifts the car's local +X side, which is the -normal side here.
+  // out = { pitch, roll } (reused, no garbage)
+  carPose(x, z, heading, idx, out) {
+    const fx = Math.sin(heading), fz = Math.cos(heading);
+    const yAt = (qx, qz) => this.surfaceY(qx, qz, this.nearest(qx, qz, idx, 6));
+    const hF = yAt(x + fx * 1.80, z + fz * 1.80), hB = yAt(x - fx * 1.60, z - fz * 1.60);
+    const hL = yAt(x + fz * 0.85, z - fx * 0.85), hR = yAt(x - fz * 0.85, z + fx * 0.85);
+    out.pitch = -Math.atan2(hF - hB, 3.40);
+    out.roll = Math.atan2(hL - hR, 1.70);
+    return out;
   }
 }
 
