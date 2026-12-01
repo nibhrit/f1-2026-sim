@@ -145,6 +145,37 @@ const TRACK_THEMES = {
   belgium:'spa', italy:'monza', japan:'suzuka', austria:'forest', britain:'silverstone',
   netherlands:'dunes',
 };
+// Real DRS activation zones (BUILD 121), [start, end] as fractions of the lap
+// from our start line. Measured, not guessed: each comes from the car's own
+// DRS channel on a 2025 qualifying lap (OpenF1; Baku 2024), where drivers open
+// the flap the moment a zone allows it and close it at the brakes. Positions
+// were matched onto these centrelines by aligning the real driven line. A
+// zone whose start is past its end runs over the line (Interlagos, Suzuka).
+// Las Vegas and Madrid have no clean data and keep the longest straights.
+const TRACK_DRS_ZONES = {
+  abudhabi:    [[0.3644, 0.5032], [0.5749, 0.6884]],
+  australia:   [[0.1161, 0.1895], [0.4951, 0.6201], [0.6839, 0.7649], [0.9406, 0.0612]],
+  austria:     [[0.1427, 0.2936], [0.3472, 0.4960], [0.9565, 0.0921]],
+  azerbaijan:  [[0.1012, 0.1964], [0.8776, 0.0095]],
+  bahrain:     [[0.1976, 0.2762], [0.5247, 0.6235], [0.9908, 0.1281]],
+  belgium:     [[0.2409, 0.3331], [0.9837, 0.0369]],
+  brazil:      [[0.2157, 0.3144], [0.8933, 0.0535]],
+  britain:     [[0.2242, 0.3216], [0.7132, 0.8306]],
+  canada:      [[0.3446, 0.4373], [0.7069, 0.8864], [0.9385, 0.0384]],
+  china:       [[0.7214, 0.8632], [0.9750, 0.0719]],
+  hungary:     [[0.1766, 0.2480], [0.9797, 0.1240]],
+  italy:       [[0.0064, 0.1390], [0.5339, 0.6759]],
+  japan:       [[0.9873, 0.1042]],
+  mexico:      [[0.3011, 0.4059], [0.6904, 0.7778], [0.9875, 0.1896]],
+  miami:       [[0.3884, 0.5253], [0.7345, 0.8597], [0.9572, 0.0275]],
+  monaco:      [[0.9117, 0.0313]],
+  netherlands: [[0.6235, 0.7089], [0.8687, 0.0675]],
+  qatar:       [[0.9473, 0.0835]],
+  saudi:       [[0.6074, 0.6874], [0.7799, 0.8868], [0.9466, 0.0611]],
+  singapore:   [[0.1911, 0.3192], [0.6193, 0.6836], [0.7392, 0.8329], [0.9783, 0.0390]],
+  spain:       [[0.6748, 0.7442], [0.9965, 0.1589]],
+  usa:         [[0.5438, 0.6528], [0.9913, 0.0939]],
+};
 // characteristic elevation amplitude (m) — real circuits' vertical identity
 const TRACK_ELEV = {
   belgium: 34, austria: 24, brazil: 18, usa: 17, japan: 14, hungary: 10,
@@ -161,12 +192,12 @@ const TRACK_FULL_LAPS = {
   singapore: 62, usa: 56, mexico: 71, brazil: 71, vegas: 50, qatar: 57, abudhabi: 58,
 };
 
-// DRS zone counts per circuit (matches the current real-world F1 layouts);
-// zones are auto-placed on each track's longest straights.
+// DRS zone counts per circuit. Only used where TRACK_DRS_ZONES has no real
+// data (Las Vegas, Madrid): there the zones go on the longest straights.
 const TRACK_DRS = {
   australia:4, china:2, japan:1, bahrain:3, saudi:3, miami:3, canada:3, monaco:1,
   spain:2, austria:3, britain:2, belgium:2, hungary:2, netherlands:2, italy:2,
-  madrid:3, azerbaijan:2, singapore:3, usa:2, mexico:3, brazil:2, vegas:2,
+  madrid:3, azerbaijan:2, singapore:4, usa:2, mexico:3, brazil:2, vegas:2,
   qatar:1, abudhabi:2,
 };
 

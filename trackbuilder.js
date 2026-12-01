@@ -314,6 +314,24 @@ class TrackData {
   // zone count). Each zone = {det, start, end} in lap-distance meters.
   computeDrsZones(count) {
     const N = this.n, L = this.length;
+    // BUILD 121: the real zones where we have them (TRACK_DRS_ZONES, tracks.js)
+    const real = (typeof TRACK_DRS_ZONES !== 'undefined' && this.def.id) ? TRACK_DRS_ZONES[this.def.id] : null;
+    if (real && real.length) {
+      const wrap = d => ((d % L) + L) % L;
+      const inZone = (d, zs) => zs.some(z => { const a = z[0], b = z[1]; return a <= b ? (d >= a && d <= b) : (d >= a || d <= b); });
+      // ends get 40 m of slack: the flap shuts at the first touch of the
+      // brakes anyway, and a car braking a little later than the real one
+      // shouldn't lose it early
+      const zs = real.map(([a, b]) => [wrap(a * L), wrap(b * L + 40)]);
+      this.drsZones = zs.map(([start, end]) => {
+        // detection ~250 m before activation (before the corner leading onto
+        // the straight, as the FIA places it), never inside another zone
+        let det = wrap(start - 250);
+        for (let k = 0; k < 30 && inZone(det, zs); k++) det = wrap(det + 10);
+        return { det, start, end, detIdx: this.idxAtDist(det), startIdx: this.idxAtDist(start), endIdx: this.idxAtDist(end) };
+      });
+      return;
+    }
     // collect straight runs (|curv| below threshold), incl. the wrap at S/F
     const flat = i => Math.abs(this.curv[((i % N) + N) % N]) < 0.0035;
     const runs = [];

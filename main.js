@@ -1561,6 +1561,7 @@ function startSession() {
   G.curSectorCls = [null,null,null];
   G.curSec = 0;
   G.sectorEntryTime = 0;
+  G.sectorHold = 0;
   ['sec0','sec1','sec2'].forEach((id,i) => { $(id).textContent = 'S'+(i+1)+' --.-'; $(id).className='sec'; });
   // clear the timing HUD so a previous track's times don't linger
   $('cur-time').textContent = '--:--.---';
@@ -2124,12 +2125,14 @@ function onPlayerLapComplete() {
     el.className = 't-val ' + (d <= 0 ? 'delta-neg' : 'delta-pos');
   }
   G.curCheckpoints = [];
-  // start a fresh lap of sectors — bars blank out and start timing again
+  // start a fresh lap of sectors and start timing again. BUILD 121: the bars
+  // of the lap just completed (S3's colour included) stay up for 4 s before
+  // they blank — S3 used to vanish the instant it was set.
   G.curSectors = [null,null,null];
   G.curSectorCls = [null,null,null];
   G.curSec = 0;
   G.sectorEntryTime = G.simTime;
-  clearSectorBars();
+  G.sectorHold = G.simTime + SECTOR_HOLD_S;
 
   // qualifying runs on the clock: every crossing counts as a lap (valid or
   // deleted). The session ends once the chequered flag is out and you've
@@ -2192,6 +2195,12 @@ function updateSectors() {
     G.curSec = sec;
     G.sectorEntryTime = G.simTime;
   }
+  // the last lap's sectors are still on show: leave them until the hold ends
+  if (G.sectorHold) {
+    if (G.simTime < G.sectorHold && G.curSec === 0) return;
+    G.sectorHold = 0;
+    clearSectorBars();
+  }
   // live running time in the sector you're currently in
   const el = $('sec' + G.curSec);
   if (el && G.curSectors[G.curSec] == null) {
@@ -2201,6 +2210,7 @@ function updateSectors() {
   // S3→S1 wrap is handled by onPlayerLapComplete
 }
 
+const SECTOR_HOLD_S = 4;   // how long a finished lap's sectors stay on screen
 // blank all three sector bars (start of a new lap)
 function clearSectorBars() {
   ['sec0','sec1','sec2'].forEach((id,i) => {
@@ -2855,6 +2865,7 @@ function restoreRace(snap) {
     G.curSectorCls = (tm.curSectorCls || [null,null,null]).slice();
     G.curSec = tm.curSec || 0;
     G.sectorEntryTime = G.simTime - (tm.sectorAgo || 0);
+    G.sectorHold = 0;
     for (let i = 0; i < 3; i++) {
       const el = $('sec' + i); if (!el) continue;
       if (G.curSectors[i] != null) { el.textContent = 'S' + (i+1) + ' ' + G.curSectors[i].toFixed(1); el.className = 'sec ' + (G.curSectorCls[i] || 'slow'); }
@@ -2867,6 +2878,7 @@ function restoreRace(snap) {
     G.curSectorCls = [null,null,null];
     G.curSec = 0;
     G.sectorEntryTime = G.simTime;
+    G.sectorHold = 0;
     G.curCheckpoints = [];
     if (G.player) G.player.curLapStart = G.simTime;
   }
@@ -4822,6 +4834,16 @@ function simulateRemainder() {
 const BLUE_GAP_S = 1.0, BLUE_IGNORE_S = 15, BLUE_PEN = 5;
 function updateBlueFlags(dt) {
   if (G.mode !== 'race' || !G.raceStarted) return;
+  // BUILD 121: no blue flags under the VSC, safety car, red flag or a restart
+  // in progress. Nobody may overtake then, so a backmarker moving aside for a
+  // faster car only opened gaps in the queue. Clear any that are showing.
+  if (typeof rcNeutral === 'function' && rcNeutral(G)) {
+    for (const c of G.cars) {
+      c.blueBy = null; c.blueT = 0;
+      if (c.ai) { c.ai.blueFor = null; c.ai.blueBy = null; c.ai.blueHold = 0; }
+    }
+    return;
+  }
   const L = G.track.length;
   const live = G.cars.filter(c => !c.finished && !c.retired && !c.pitState);
   for (const c of live) {
@@ -5113,5 +5135,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 120';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 121';
 })();
