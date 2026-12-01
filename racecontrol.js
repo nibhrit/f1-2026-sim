@@ -211,6 +211,7 @@ function rcDeployVSC(G, dur) {
   if (rc.mode === 'sc' || rc.mode === 'scIn' || rc.mode === 'restart') { if (rc.mode !== 'restart') { rc.timer = Math.max(rc.timer, dur); rc.mode = 'sc'; } return; }
   rc.mode = 'vsc'; rc.timer = dur; rc.vscCount++; rc.since = rc.t;
   for (const c of G.cars) c.rcGhost = null;     // (re)started from where each car is
+  if (rc.pl && rc.pl.pass) rcOwe(rc.pl.pass, null);
   rc.pl = { warned: 0, sec: null, pass: null, passT: 0 };
   rcBanner('VIRTUAL SAFETY CAR', 3, '#ffd12e');
   rcRcMsg('RACE CONTROL: VSC DEPLOYED');
@@ -224,8 +225,9 @@ function rcGreen(G) {
   rc.mode0 = rc.mode;
   rc.mode = 'green'; rc.timer = 0;
   for (const c of G.cars) {
-    c.rcGhost = null; c.rcUnlap = false; c.rcGo = false; c.rcQueued = false; c.rcPastSC = false; c._rcLap0 = null; c.rcDelta = null;
-    for (const a of [c.ai, c.autoAi]) if (a) { a.rcCap = null; a.rcNeutral = false; a.rcUnlap = false; }
+    c.rcGhost = null; c.rcUnlap = false; c.rcGo = false; c.rcQueued = false; c.rcPastSC = false; c._rcLap0 = null; c.rcDelta = null; c.rcOwed = null;
+    for (const a of [c.ai, c.autoAi]) if (a) { a.rcCap = null; a.rcNeutral = false; a.rcUnlap = false; a.rcPassOk = null; a.rcRestart = false; a.rcRestartNear = false; }
+    c._rcReact = null;
   }
   rcScRemove(G);
   const lead = Math.max(...G.cars.filter(c => !c.retired).map(c => c.phys.lap));
@@ -256,10 +258,25 @@ function rcVscEnforce(G, dt) {
       ai.rcNeutral = true;
       // aim ~0.4 s behind the reference: legal with a margin, no time wasted
       const f = Math.max(0.55, Math.min(1.08, 1 + (delta - 0.4) * 0.35));
-      ai.rcCap = c.failing ? 0 : vMe * f;
+      ai.rcCap = c.failing ? 0 : Math.max(vMe * f, c.rcOwed ? rcOwedCap(t, c) : 0);
     }
   }
   rcPlayerChecks(G, dt);
+}
+
+// A car you passed under the VSC / safety car is owed the place (BUILD 122):
+// it may go straight past you, at its own pace, instead of queueing behind you
+// while you crawl to let it by. by = your car (null = settled).
+// while it's still behind or alongside you: 6 m/s quicker than you
+function rcOwedCap(t, c) {
+  const o = c.rcOwed;
+  if (!o) return 0;
+  return rcRoadGap(t, o, c.phys) > -10 ? o.speed + 6 : 0;
+}
+function rcOwe(c, by) {
+  if (!c) return;
+  c.rcOwed = by ? by.phys : null;
+  if (c.ai) c.ai.rcPassOk = by ? by.phys : null;
 }
 
 // You: the minimum time at every light panel, and no overtaking
@@ -283,11 +300,14 @@ function rcPlayerChecks(G, dt) {
     if (c === pl || c.finished || c.retired) continue;
     const raw = c.phys.totalDist - pl.phys.totalDist;
     const g = ((raw % L) + L + L / 2) % L - L / 2;
+    // (with 2 m of hysteresis, so two cars side by side don't flicker
+    // "passed / given back / passed" as their noses swap)
     const was = c._rcRel;
-    c._rcRel = g;
-    if (was != null && was > 0 && g < 0 && Math.abs(g) < 30 && !c.pitState && !c.failing && !c.rcUnlap
+    if (was == null || g > 2 || g < -2) c._rcRel = g;
+    if (was != null && was > 2 && g < -2 && Math.abs(g) < 30 && !c.pitState && !c.failing && !c.rcUnlap
         && c.phys.speed > 0.5 * rcRefSpeed(t, c.phys.trackIdx) && !c.rcSlow && !st.pass) {
       st.pass = c; st.passT = 10;
+      rcOwe(c, pl);
       rcBanner((rc.mode === 'vsc' || rc.mode === 'vscEnding' ? 'VSC' : 'SAFETY CAR') + ' — NO OVERTAKING: GIVE THE PLACE BACK TO ' + c.driver.id, 3, '#ff8a85');
       rcSay('give_back', 'No overtaking! Give the place back to ' + c.driver.id + '.');
     }
@@ -311,10 +331,10 @@ function rcPlayerChecks(G, dt) {
     const raw = st.pass.phys.totalDist - pl.phys.totalDist;
     const g = ((raw % L) + L + L / 2) % L - L / 2;
     st.passT -= dt;
-    if (g > 0 || st.pass.retired || st.pass.pitState) st.pass = null;          // given back
+    if (g > 2 || st.pass.retired || st.pass.pitState) { rcOwe(st.pass, null); st.pass = null; }   // given back
     else if (st.passT <= 0) {
       rcPenalty(pl, vscNow ? 5 : 10, vscNow ? 'overtaking under the VSC' : 'overtaking under the safety car');
-      st.pass = null;
+      rcOwe(st.pass, null); st.pass = null;
     }
   }
 }
@@ -465,6 +485,7 @@ function rcDeploySC(G, dur) {
   rc.scLaps = 0; rc.unlapDone = false; rc.unlapMsg = false; rc.scInT = 0;
   rc.bunched = false; rc.bunchMsg = false; rc.lightsOut = false; rc.went = false; rc.goAt = null; rc.goDist = null; rc.hang = null;
   for (const c of G.cars) { c.rcGhost = null; c.rcUnlap = false; c.rcGo = false; c.rcQueued = false; }
+  if (rc.pl && rc.pl.pass) rcOwe(rc.pl.pass, null);
   rc.pl = { warned: 0, sec: null, pass: null, passT: 0 };
   // the safety car comes out ahead of the leader
   const run = rcRunning(G);
@@ -592,7 +613,7 @@ function rcScStep(G, dt) {
       rc.mode = 'restart'; rc.timer = 0;
       if (rc.goAt == null) { rc.goDist = 25 + Math.random() * 150; rc.goAt = (Math.floor((lead ? lead.phys.totalDist : 0) / L) + 1) * L - rc.goDist; rc.hangPace = 0.45; rc.lightsOut = true; }
       // you lead: the restart is yours — everyone is released at the line
-      if (lead && lead === G.player && !G.autopilot) rc.went = true;
+      if (lead && lead === G.player && !G.autopilot) { rc.went = true; rc.wentAt = rc.t; }
     }
   }
 
@@ -619,11 +640,11 @@ function rcScStep(G, dt) {
         if (c._rcLap0 == null) c._rcLap0 = p.lap;
         if (lineCrossed) c.rcGo = true;
       }
-      if (c.rcGo) { if (ai) { ai.rcCap = null; ai.rcNeutral = false; } continue; }
+      if (c.rcGo) { if (ai) { ai.rcCap = null; ai.rcNeutral = false; ai.rcRestart = false; ai.rcRestartNear = false; } continue; }
     }
     // the car (or safety car) ahead of us on the road
     let ah = null, gap = 1e9;
-    const objs = run.filter(x => !x.rcSlow).map(x => x.phys); if (sc) objs.push(sc.phys);
+    const objs = run.filter(x => !x.rcSlow && x.phys !== c.rcOwed).map(x => x.phys); if (sc) objs.push(sc.phys);
     for (const o of objs) {
       if (o === p) continue;
       const g = rcRoadGap(t, o, p);
@@ -641,13 +662,26 @@ function rcScStep(G, dt) {
       // pack up at its own pace, then goes where it chooses (once the safety
       // car is in the pit lane)
       if (!rc.went && rc.mode === 'restart' && rc.goAt != null && p.totalDist >= rc.goAt) {
-        rc.went = true; rcBanner('RESTART — GREEN AT THE LINE', 2, '#2ecc71');
+        rc.went = true; rc.wentAt = rc.t; rcBanner('RESTART — GREEN AT THE LINE', 2, '#2ecc71');
         rcSay('restart_go', rcPick(['Leader is going. Go, go, go! No overtaking before the line.', 'He has gone! Full power, pass after the line.']));
       }
       cap = rc.went ? null : vRef / RC_VSC_PACE * (rc.hangPace || 0.45) * (0.95 + 0.1 * Math.sin(rc.t * 0.5));
       if (!rc.went && sc && ah === sc.phys && gap < 45) cap = Math.min(cap, Math.max(0, ah.speed + 0.35 * (gap - 30)));
       c.rcQueued = true; c.rcGhost = null; c.rcDelta = null;
       if (ai) { ai.rcNeutral = true; ai.rcUnlap = false; }
+    } else if (rc.mode === 'restart' && rc.went && rc.t - (rc.wentAt || 0) > (c._rcReact || (c._rcReact = 0.12 + Math.random() * 0.33))) {
+      // BUILD 122: the leader has gone, so everyone goes. Flat out from a
+      // fraction of a second after the leader (a driver's reaction), tucked up
+      // in the tow of the car ahead; still no passing before the line, but in
+      // the last couple of hundred metres the AI picks its side for the move
+      // it will make as it crosses it.
+      cap = null;
+      c.rcQueued = true; c.rcGhost = null; c.rcDelta = null;
+      if (ai) {
+        ai.rcNeutral = true; ai.rcUnlap = false; ai.rcRestart = true;
+        const toLine = t.length - p.lapDist;
+        ai.rcRestartNear = toLine < 220;
+      }
     } else if (gap > 60 && rc.mode !== 'restart' && !rc.lightsOut) {
       // still catching the queue: stay above the minimum time
       if (c.rcGhost == null) c.rcGhost = p.totalDist + Math.max(10, p.speed * 2.0);
@@ -668,6 +702,8 @@ function rcScStep(G, dt) {
       if (c.rcPastSC) { c.rcUnlap = false; }
       if (ai) { ai.rcNeutral = true; ai.rcUnlap = false; }
     }
+    // owed a place: a brisk pass, not a crawl past at queue pace
+    if (c.rcOwed && cap != null) cap = Math.max(cap, rcOwedCap(t, c));
     if (ai) ai.rcCap = c.failing ? 0 : cap;
     c.rcGap = gap;
   }
@@ -759,7 +795,7 @@ function rcRedResume(G, playerTyre) {
     if (/^(inter|wet)$/.test(want)) c.usedWet = true;
     for (const a of [c.ai, c.autoAi]) if (a) {
       a.laneBlend = 0; a.gridLane = null; a.launchT = 6; a.laneOffsetNow = null; a._relOff = 0;
-      a.rcCap = null; a.rcNeutral = false; a.rcUnlap = false; a.speedCap = null; a.laneOverride = null;
+      a.rcCap = null; a.rcNeutral = false; a.rcUnlap = false; a.rcPassOk = null; a.rcRestart = false; a.rcRestartNear = false; a.speedCap = null; a.laneOverride = null;
       a._dodge = null; a._pitOut = null; a.attack = null; a._prof = null; a._profKey = null;
     }
     c._rcLap0 = null; c.rcDelta = null;

@@ -4698,6 +4698,14 @@ function updateDRS() {
     // ---- activation ----
     let zi = -1;
     t.drsZones.forEach((z, i) => { if (inSpan(p.lapDist, z.start, z.end, L)) zi = i; });
+    // BUILD 122: leaving a zone uses up its arming. It used to stay armed, so
+    // the HUD read "DRS ARMED" all the way round to the next detection point
+    // with no DRS coming (and a car could carry it into the wrong zone).
+    if (c._drsZi != null && c._drsZi >= 0 && zi !== c._drsZi) {
+      if (c.drsArmed === c._drsZi) c.drsArmed = -1;
+      if (c.drsShut === c._drsZi) c.drsShut = -1;
+    }
+    c._drsZi = zi;
     if (zi < 0) {
       p.drsOpen = false;
     } else {
@@ -4721,9 +4729,11 @@ function updateDRS() {
         });
         const g = gapAheadSec(c);
         const free = !raceMode;
-        if (c.drsArmed >= 0 && c.drsArmed !== armedFor) {
-          G.playerDrsState = 1;                  // detection passed, zone coming
-          G.drsInfo = 'DRS ARMED';
+        const az = c.drsArmed >= 0 ? t.drsZones[c.drsArmed] : null;
+        const toStart = az ? fwdDist(p.lapDist, az.start, L) : Infinity;
+        if (az && toStart < fwdDist(p.lapDist, az.end, L) && toStart < 1500) {
+          G.playerDrsState = 1;                  // detection passed, its zone is next
+          G.drsInfo = 'DRS ARMED · ' + Math.round(toStart) + 'm';
         } else if (bestD < 900) {
           G.playerDrsState = 0.5;
           G.drsInfo = free
@@ -5135,5 +5145,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 121';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 122';
 })();

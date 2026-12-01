@@ -612,7 +612,10 @@ class AIDriver {
       // (and always well below what the road allows where IT is — a car
       // slowing for a hairpin in a lap-1 queue is racing, not an obstacle)
       const roadOK = vs < 0.7 * prof[laneAhead.trackIdx] - 1 && !(this.rcNeutral && vs > 0.5 * (this.rcCap || v));
-      if ((roadOK || (this.rcUnlap && vs < v + 1)) && !laneAhead.pitBound && (this.rcUnlap || vs < 0.7 * ref - 1 || (launch && vs < 0.8 * ref - 0.5 && v > vs - 1)) && (laneAhead.decelNow || 0) < 8) {
+      // BUILD 122: the car that overtook us under the VSC / safety car is
+      // giving the place back — go straight round it
+      const owed = this.rcPassOk && laneAhead === this.rcPassOk;
+      if (owed || ((roadOK || (this.rcUnlap && vs < v + 1)) && !laneAhead.pitBound && (this.rcUnlap || vs < 0.7 * ref - 1 || (launch && vs < 0.8 * ref - 0.5 && v > vs - 1)) && (laneAhead.decelNow || 0) < 8)) {
         const best = dodgeLane(laneAhead, laneGap, 0);
         if (best != null) this._dodge = { lane: best, car: laneAhead, t: 4 };
       }
@@ -670,7 +673,7 @@ class AIDriver {
       const backmarker = aheadLaps < 0;                          // a car we're lapping
       const pace = backmarker || closing > 0.7 || car.drsOpen || (car.tow || 0) > 0.4 || (huntingRival && closing > 0.3);
       const overlapAhead = aheadGap < carLen * 0.67;            // our nose past its rear third
-      if (lappingUs || this.laneBlend < 1 || this.rcNeutral) this.attack = null;
+      if (lappingUs || this.laneBlend < 1 || (this.rcNeutral && !this.rcRestartNear)) this.attack = null;
       else {
         const a = this.attack;
         if (a && a.target !== ahead) this.attack = null;
@@ -927,8 +930,10 @@ class AIDriver {
     if (this.rcCap != null) vAllow = Math.min(vAllow, this.rcCap);
     // no overtaking while neutralised: the car ahead (any lane) sets the pace
     // once we've caught it — unless it's in trouble or heading into the pits
-    if (this.rcNeutral && ahead && !ahead.pitBound && !ahead.inPit && ahead.speed > 0.5 * (this.rcCap || v)) {
-      vAllow = Math.min(vAllow, Math.sqrt(ahead.speed * ahead.speed + 2 * 6 * Math.max(0, aheadGap - 9)));
+    if (this.rcNeutral && ahead && ahead !== this.rcPassOk && !ahead.pitBound && !ahead.inPit && ahead.speed > 0.5 * (this.rcCap || v)) {
+      // (a restart under way: right up in its tow, ~1.5 car lengths back)
+      const hold = this.rcRestart ? 7 : 9, dec = this.rcRestart ? 8 : 6;
+      vAllow = Math.min(vAllow, Math.sqrt(ahead.speed * ahead.speed + 2 * dec * Math.max(0, aheadGap - hold)));
     }
 
     // ---- steering ----
