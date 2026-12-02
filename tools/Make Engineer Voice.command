@@ -51,6 +51,14 @@ give_back|You can't pass under the safety car. Give that place back.
 give_back_sc|You passed the safety car! Drop back behind it, now.
 dt|Drive-through penalty. Serve it within three laps. Box when you choose.
 dt_last|Last lap to serve the drive-through. Box this lap, box this lap.
+b_lunge|Car on the inside! Leave him room.
+b_lunge|He's diving down the inside, leave room.
+b_counter|He's past. Switchback on the exit, get him back.
+b_counter|Lost it. Cut back on the exit, he'll be weak on the straight.
+b_mistake|He's locked up! Go, go, go!
+b_mistake|He's run wide! Go for it!
+b_attack|He's covering the inside. Try the outside, or set up the switchback.
+b_defend|He's all over you. Cover the inside into the braking zones.
 EOF
 )
 

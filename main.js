@@ -607,6 +607,7 @@ window.addEventListener('keydown', e => {
       showBanner('DRY RACE — MUST CHANGE COMPOUND', 1.6, '#ff8a85');
     } else {
       c.boxCall = want;
+      c.boxPanelUntil = G.simTime + 0.9;    // BUILD 123: show the pick, then get out of the way
       showBanner('BOX — ' + want.toUpperCase() + 'S', 1.2, '#ffd12e');
     }
   }
@@ -2032,7 +2033,8 @@ $('tp-confirm').addEventListener('click', () => {
     // mid-session stop: fit this compound at the next box
     c.pitPlan = [tpStart];
     const nextLap = armPit(c);
-    c.boxCall = tpStart;              // shows in the box-call bar; still changeable
+    c.boxCall = tpStart;              // still changeable with 1-5
+    c.boxPanelUntil = -1;             // already picked: no panel over the track
     showBanner(nextLap ? 'BOX NEXT LAP' : 'BOX THIS LAP', 1.8, '#ffd12e');
     G.state = 'driving';
     lastT = performance.now();
@@ -3162,6 +3164,110 @@ function setupRival() {
   if (best.ai) best.ai.rivalTarget = me.phys;
 }
 
+// ---------- battle stakes (BUILD 123) ----------
+// What each fight is worth, for every pair of cars: the AI reads it (through
+// AI_STAKES) to decide how hard to attack, how early to defend, how often to
+// throw a lunge and how quickly it cracks under pressure. Refreshed twice a
+// second: running order, championship order (Season) and laps left.
+let stakesT = 0;
+function updateBattleStakes(dt) {
+  if (G.mode !== 'race' || !G.raceStarted || !G.cars) return;
+  stakesT -= dt; if (stakesT > 0) return; stakesT = 0.5;
+  const run = G.cars.filter(c => !c.retired).sort((a, b) => b.phys.totalDist - a.phys.totalDist);
+  const pts = (G.seasonActive && G.seasonData && G.seasonData.points) ? G.seasonData.points : null;
+  let crank = null;
+  if (pts && Object.values(pts).some(v => v > 0)) {
+    crank = {};
+    G.cars.map(c => c.driver.id).sort((a, b) => (pts[b] || 0) - (pts[a] || 0)).forEach((id, i) => { crank[id] = i + 1; });
+  }
+  run.forEach((c, i) => {
+    c.phys._stk = { pos: i + 1, team: c.driver.team, cpos: crank ? crank[c.driver.id] : 0, cpts: pts ? (pts[c.driver.id] || 0) : 0 };
+  });
+  const leadLap = run.length ? run[0].phys.lap : 1;
+  G._stkCtx = {
+    lapsLeft: Math.max(0, (G.raceLaps || 0) - leadLap + 1),
+    season: !!crank,
+    rival: G.rivalCar ? G.rivalCar.phys : null,
+    player: G.player ? G.player.phys : null,
+  };
+}
+function battleStakes(a, b) {
+  const A = a && a._stk, B = b && b._stk, X = G._stkCtx;
+  if (!A || !B || !X) return 0;
+  let s = 0;
+  // the title rival (Season): everything
+  if (X.rival && X.player && ((a === X.rival && b === X.player) || (a === X.player && b === X.rival))) s = 1;
+  // championship neighbours (Season): next to each other in the standings,
+  // within a race win of each other — closer = more; the top 3 a bit more
+  if (X.season && A.cpos && B.cpos && Math.abs(A.cpos - B.cpos) === 1) {
+    const dp = Math.abs(A.cpts - B.cpts);
+    if (dp <= 25) s = Math.max(s, 0.55 + 0.35 * (1 - dp / 25) + (Math.min(A.cpos, B.cpos) <= 3 ? 0.1 : 0));
+  }
+  // what the position itself is worth today
+  const hi = Math.min(A.pos, B.pos), lo = Math.max(A.pos, B.pos);
+  if (lo - hi <= 2) {
+    if (hi === 1) s = Math.max(s, 0.7);                      // the lead
+    else if (hi <= 3 && lo >= 3) s = Math.max(s, 0.6);       // the podium
+    else if (hi <= 10 && lo >= 10) s = Math.max(s, 0.5);     // the last point
+    else s = Math.max(s, 0.25);
+  }
+  if (A.team === B.team) s = Math.max(s, 0.45);              // teammates: nobody wants to lose that one
+  if (X.lapsLeft <= 3) s += X.lapsLeft <= 1 ? 0.35 : 0.2;    // the closing laps
+  return Math.min(1, s);
+}
+if (typeof window !== 'undefined') window.AI_STAKES = battleStakes;
+
+// battle radio: a word from the engineer at the moments that matter in a
+// fight (one call per ~25 s at most, never under neutralisation)
+function updateBattleRadio(dt) {
+  if (G.mode !== 'race' || !G.raceStarted || !G.player || G.player.finished || G.player.retired) return;
+  if (G.rc && G.rc.mode !== 'green') return;
+  const me = G.player, mp = me.phys, L = G.track.length;
+  G._brT = (G._brT || 0) - dt;
+  const say = (id, banner, line) => {
+    if (G._brT > 0) return false;
+    G._brT = 25;
+    radio(banner);
+    if (AUDIO.radioLine) AUDIO.radioLine(id, line);
+    return true;
+  };
+  const rel = c => { const raw = c.phys.totalDist - mp.totalDist; return ((raw % L) + L + L / 2) % L - L / 2; };
+  for (const c of G.cars) {
+    if (c === me || !c.ai || c.retired || c.finished || c.pitState) continue;
+    const a = c.ai, g = rel(c);
+    // an AI throwing a lunge down your inside
+    if (a._lunge && a.attack && a.attack.target === mp && a._lungeSaid !== a.lunges) {
+      a._lungeSaid = a.lunges;
+      if (say('b_lunge', c.driver.id + ' IS DIVING DOWN THE INSIDE — LEAVE ROOM', 'Car on the inside! Leave him room.')) return;
+    }
+    // a mistake just up the road
+    if ((a.mistakes || 0) !== (a._mistSaid || 0)) {
+      a._mistSaid = a.mistakes || 0;
+      if (g > 0 && g < 90 && a._mist && a._mist.kind === 'late') {
+        if (say('b_mistake', c.driver.id + ' HAS LOCKED UP — GO FOR IT', "He's locked up! Go, go, go!")) return;
+      }
+    }
+  }
+  // positions lost / gained to a car right next to you
+  const pos = me.phys._stk ? me.phys._stk.pos : null;
+  if (pos != null && G._brPos != null && pos > G._brPos && mp.lap >= 2 && !me.pitState) {
+    const by = G.cars.find(c => c !== me && c.phys._stk && c.phys._stk.pos === pos - 1 && rel(c) > 0 && rel(c) < 30);
+    if (by && !by.pitState && say('b_counter', by.driver.id + ' IS PAST — SWITCHBACK ON THE EXIT', "He's past. Switchback on the exit, get him back.")) { G._brPos = pos; return; }
+  }
+  if (pos != null) G._brPos = pos;
+  // a long fight in a battle that matters
+  const ahead = G.cars.find(c => c !== me && !c.retired && rel(c) > 0 && rel(c) < 30);
+  const behind = G.cars.find(c => c !== me && !c.retired && rel(c) < 0 && rel(c) > -25);
+  if (ahead && battleStakes(mp, ahead.phys) >= 0.5) {
+    G._brAtt = (G._brAtt || 0) + dt;
+    if (G._brAtt > 12) { G._brAtt = -40; say('b_attack', ahead.driver.id + ' IS COVERING THE INSIDE — TRY THE OUTSIDE OR THE SWITCHBACK', "He's covering the inside. Try the outside, or set up the switchback."); return; }
+  } else if (G._brAtt > 0) G._brAtt = 0;
+  if (behind && battleStakes(mp, behind.phys) >= 0.5) {
+    G._brDef = (G._brDef || 0) + dt;
+    if (G._brDef > 12) { G._brDef = -40; say('b_defend', behind.driver.id + ' IS ALL OVER YOU — COVER THE INSIDE INTO THE BRAKING ZONES', "He's all over you. Cover the inside into the braking zones."); }
+  } else if (G._brDef > 0) G._brDef = 0;
+}
+
 // radio: queued engineer calls, one at a time, never over another banner
 function radio(text) {
   if (!G.radioQ) G.radioQ = [];
@@ -3335,8 +3441,16 @@ function keepMeInView(panel) {
 function updateBoxCall() {
   const el = $('box-call'); if (!el) return;
   const c = G.player;
-  const show = c && c.pitArmed && c.boxCall && !c.driveThrough && (!c.pitState || c.pitState === 'entering')
+  let show = c && c.pitArmed && c.boxCall && !c.driveThrough && (!c.pitState || c.pitState === 'entering')
     && G.state === 'driving';
+  // BUILD 123: the panel sat over the track until the stop. Now it's up for
+  // 8 s when the box is called (or until you pick a tyre, then 0.9 s more to
+  // show your pick) and goes away; 1-5 still change the call and flash it.
+  if (c && !c.pitArmed) c.boxPanelUntil = null;
+  if (show) {
+    if (c.boxPanelUntil == null) c.boxPanelUntil = G.simTime + 8;
+    if (!(G.simTime < c.boxPanelUntil)) show = false;
+  }
   el.classList.toggle('hidden', !show);
   if (!show) return;
   const lapNow = c.pitArmLap == null || c.phys.lap >= c.pitArmLap;
@@ -4896,6 +5010,8 @@ function stepSim(dt) {
   if (started && typeof rcStep === 'function') rcStep(G, dt);
   if (started) dtWatch();
   updateBlueFlags(dt);
+  updateBattleStakes(dt);
+  if (started) updateBattleRadio(dt);
   // qualifying clock: count down; drop the chequered flag at zero
   if (started && G.mode === 'qualify') {
     if (G.qualiTime > 0) {
@@ -5145,5 +5261,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 122';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 123';
 })();

@@ -39,6 +39,25 @@ function aiLimitFor(id, wet, traffic, carGrip) {
   if (carGrip != null) c = 1 + (c - 1) * Math.max(0, Math.min(1, (carGrip - AI_GRIP_LO) / (0.95 - AI_GRIP_LO)));
   return { corner: c, brake: 1 + 0.8 * (c - 1) };
 }
+// ---- racing character (BUILD 123) ----
+// Each driver's aggression, 0.3..0.95: how often they throw a late-braking
+// lunge, how deep, how hard they come back after being passed. Fixed per
+// driver (a hash of the id), so the same names race the same way every time.
+function aiAggr(driver) {
+  if (!driver) return 0.6;
+  if (driver._aggr != null) return driver._aggr;
+  let h = 2166136261;
+  const id = String(driver.id || driver.name || '');
+  for (let i = 0; i < id.length; i++) { h ^= id.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return (driver._aggr = 0.3 + 0.65 * ((h % 1000) / 999));
+}
+// What a fight with `other` is worth to `me` (0..1), from main.js: the title
+// and championship neighbours, the lead / podium / last point, teammates, the
+// closing laps. 0 where the game doesn't provide it (headless tools).
+function aiStakes(me, other) {
+  if (!other || AI_CTRL.noStakes || typeof AI_STAKES !== 'function') return 0;
+  try { return AI_STAKES(me, other) || 0; } catch (e) { return 0; }
+}
 // Difficulty -> driving skill (BUILD 107). s = 0 is a beginner, 1 the best
 // driver the car allows. Everything is HOW the car is driven; nothing changes
 // the car itself.
@@ -415,7 +434,7 @@ class AIDriver {
     // gets it wrong — brakes too late (runs wide, locks up) or too early
     let pm = 1, bm = 1;
     if (this._mist && this._mist.t > 0) { this._mist.t -= dt; pm = this._mist.pm; bm = this._mist.bm; }
-    else if (sk.mistake > 0 && !AI_CTRL.noMistake && this.laneBlend >= 1 && this._prof) {
+    else if ((sk.mistake > 0 || (this._pressT || 0) > 3) && !AI_CTRL.noMistake && this.laneBlend >= 1 && this._prof) {
       const ahead = this._prof[(idx + Math.ceil(Math.max(30, v * 1.2) / (t.length / N))) % N];
       const braking = ahead < v - 8;
       if (braking && !this._inBz) {
@@ -424,7 +443,11 @@ class AIDriver {
         // car filling the mirrors; a late one now really goes PAST the limit —
         // it was relative to the driver's own margin, so a rookie's "mistake"
         // was a better corner than usual)
-        if (Math.random() < (sk.mistake + 0.0003) * (this._pressured ? 2 : 1)) {
+        // BUILD 123: and sustained pressure in a fight that matters cracks
+        // anyone: up to +1.2% a braking zone after ~20 s with a car on the
+        // gearbox (a mistake roughly every 5-8 laps under full pressure)
+        const pressX = 0.012 * Math.min(1, (this._pressT || 0) / 20) * (0.35 + 0.65 * (this._pressS || 0));
+        if (Math.random() < (sk.mistake + 0.0003) * (this._pressured ? 2 : 1) + pressX) {
           this._mist = Math.random() < 0.6
             ? { t: 3.5, pm: 1.015 / (sk.corner || 1), bm: 1.06 / (sk.brake || 1), kind: 'late' }
             : { t: 3.0, pm: 0.96, bm: 0.85, kind: 'early' };
@@ -440,6 +463,19 @@ class AIDriver {
     // ahead only guards against discrete-step overshoot at the actual turn-in.
     const kSoon = (idx + 1) % N;
     let vAllow = Math.min(prof[idx], prof[kSoon] + 0.5);
+    // racing the title rival (0.8%), or any fight that matters (up to 0.4%):
+    // a touch more commitment on the plan itself
+    if (this._pushS) vAllow *= this._pushS >= 2 ? 1.008 : 1 + 0.004 * Math.min(1, this._pushS);
+    // BUILD 123: a late-braking lunge reads its plan a few metres back, so it
+    // brakes that much later and carries the extra speed into the corner —
+    // with the risk that brings (a lock-up, running wide, the cutback)
+    if (this._lunge && this._lunge.t > 0) {
+      this._lunge.t -= dt;
+      if (this._lunge.abort) this._lunge.t = 0;
+      const kBk = ((idx - Math.round(this._lunge.m / (t.length / N))) % N + N) % N;
+      vAllow = Math.max(vAllow, Math.min(prof[kBk], prof[(kBk + 1) % N] + 0.5));
+      if (this._lunge.t <= 0) this._lunge = null;
+    }
     // Brake-onset lag: the pedal takes ~0.17s to reach full pressure, so a car
     // that starts braking exactly on the profile arrives ~15m late and, already
     // at the physical braking limit, never claws it back. Into a normal corner
@@ -518,6 +554,7 @@ class AIDriver {
     const L = t.length;
     const roadGap = o => { const raw = o.totalDist - car.totalDist; const g = ((raw % L) + L + L / 2) % L - L / 2; return g; };
     let aheadLaps = 0, behindLaps = 0;
+    let mirror = null, mirrorGap = 1e9;     // nearest car up to 30 m behind (defending early)
     for (const other of allCars) {
       if (other === car || other.finished || other.dead) continue;  // finished/retired cars aren't racing
       const gap = roadGap(other);
@@ -526,6 +563,7 @@ class AIDriver {
       if (gap > 0 && gap < 70 && dd < 72 && gap < laneGap && !other.inPit
           && Math.abs(t.lateral(other.x, other.z, other.trackIdx) - myLatF) < 3.0) { laneGap = gap; laneAhead = other; }
       if (gap < 0 && gap > -15 && dd < 22 && -gap < behindGap) { behindGap = -gap; behind = other; behindLaps = Math.round((other.totalDist - car.totalDist - gap) / L); }
+      if (gap < 0 && gap > -30 && dd < 36 && -gap < mirrorGap && Math.abs(Math.round((other.totalDist - car.totalDist - gap) / L)) === 0) { mirrorGap = -gap; mirror = other; }
     }
     // car-following against the car in our lane (the obstacle we'd hit). The
     // second rule is for braking zones: the car ahead may be braking far harder
@@ -644,6 +682,8 @@ class AIDriver {
       // too fast. Using the 3-D distance (not just along-track progress) so it
       // holds through corners where the two differ.
       const blocked = latOff < (ahead === dodgeCar ? 2.7 : 3.0);
+      // a lunge is called off the moment the two cars start to converge
+      if (this._lunge && latOff < 2.6) this._lunge.abort = true;
       if (blocked) {
         const minGap = ahead === dodgeCar ? 5.8 : 7;   // ~1.5 car lengths of buffer
         const eff = Math.max(0, aheadGap - minGap);
@@ -665,20 +705,31 @@ class AIDriver {
       //    it aborts, tucks back in and keeps the following brake
       const huntingRival = this.rivalTarget && ahead === this.rivalTarget;
       const lappingUs = aheadLaps > 0;
+      // BUILD 123: what this fight is worth (title / championship neighbours,
+      // lead, podium, last point, teammate, closing laps) and who we are
+      const Sa = huntingRival ? 1 : (aheadLaps === 0 ? aiStakes(car, ahead) : 0);
+      const aggr = aiAggr(this.driver);
+      // just been passed by this car: the counter-attack window (switchback)
+      const counter = this._counter && this._counter.t > 0 && this._counter.target === ahead ? this._counter : null;
       const segM = t.length / N;
       // distance to the next braking zone (where the plan sheds 8+ m/s)
       let dBrake = 1e9;
       for (let q = 1; q * segM < 220; q += 2) { if (prof[(idx + q) % N] < v - 8) { dBrake = q * segM; break; } }
       const cornering = cs[idx] < 90 || (this._latDem || 0) > 10;
       const backmarker = aheadLaps < 0;                          // a car we're lapping
-      const pace = backmarker || closing > 0.7 || car.drsOpen || (car.tow || 0) > 0.4 || (huntingRival && closing > 0.3);
+      const pace = backmarker || closing > (counter ? 0.1 : 0.7 - 0.4 * Sa) || car.drsOpen || (car.tow || 0) > (counter ? 0.15 : 0.4);
       const overlapAhead = aheadGap < carLen * 0.67;            // our nose past its rear third
       if (lappingUs || this.laneBlend < 1 || (this.rcNeutral && !this.rcRestartNear)) this.attack = null;
       else {
         const a = this.attack;
         if (a && a.target !== ahead) this.attack = null;
-        if (!this.attack && !(this.attackCool > 0) && !cornering && pace && aheadGap < (huntingRival ? 30 : 22)) {
-          if (backmarker || dBrake < 190 || aheadGap < 9) this.attack = { target: ahead, side: null, t: 0 };
+        if (!this.attack && !((this.attackCool || 0) > (counter ? 1.5 : 0)) && !cornering && pace && aheadGap < (counter ? 32 : 22 + 8 * Sa)) {
+          if (backmarker || dBrake < (counter ? 240 : 190) || aheadGap < 9) {
+            // will this one be a lunge (brake later than it should)? More
+            // often from the aggressive, and when it matters
+            const lc = backmarker ? 0 : 0.12 + 0.45 * aggr + 0.30 * Sa + (counter ? 0.15 : 0);
+            this.attack = { target: ahead, side: null, t: 0, lunge: !AI_CTRL.noLunge && Math.random() < lc ? 1.5 + 3 * Math.min(1, 0.45 * aggr + 0.55 * Sa) : 0 };
+          }
         }
         if (this.attack) {
           const at = this.attack;
@@ -691,11 +742,27 @@ class AIDriver {
             if (backmarker) at.side = -(Math.sign(otherLat) || insideSign);
             else at.side = Math.abs(otherLat - insideLat) < 2.6 ? -insideSign : insideSign;
           }
+          // the lunge: down the inside, off its racing line and at least half
+          // a car length up its gearbox as the braking zone arrives — brake
+          // later than the plan says. (Never from directly behind: that's
+          // just a rear-ending.)
+          if (at.lunge > 0 && !at.lunged && at.side === insideSign && latOff > 2.9 && aheadGap < carLen * 1.4 && dBrake < 70) {
+            at.lunged = true;
+            this._lunge = { m: at.lunge, t: 2.6 };
+            this.lunges = (this.lunges || 0) + 1;
+          }
           // abort: not alongside by the time braking starts, the move is over
-          const late = !backmarker && dBrake < Math.max(18, v * 0.35) && !overlapAhead;
-          if (late || at.t > (backmarker ? 20 : 8) || closing < -3) { this.attack = null; this.attackCool = backmarker ? 0.5 : 2.5; }
+          // (a lunge commits from half a car length back, not a third alongside)
+          const late = !backmarker && dBrake < Math.max(18, v * 0.35) && !overlapAhead && !(at.lunged && aheadGap < carLen * 1.4);
+          if (late || at.t > (backmarker ? 20 : 8) || closing < -3) { this.attack = null; this.attackCool = backmarker ? 0.5 : 2.5; if (this._lunge && !overlapAhead) this._lunge = null; }
           else if (!((this._latDem || 0) > 10 && !overlapAhead)) combatLane = at.side * edge * (at.side === insideSign ? 1 : 0.85);
         }
+      }
+      // the switchback: just passed, and the car that did it is a few metres
+      // up the road through the corner — cross behind it to the other side,
+      // for the better exit and a run at it down the next straight
+      if (counter && !this.attack && cornering && aheadGap < 18 && combatLane == null) {
+        combatLane = -counter.side * edge * 0.55;
       }
       // until we're properly alongside, keep the right to stop behind it:
       // the following brake applies even while offset for a move
@@ -712,10 +779,37 @@ class AIDriver {
       const rg = car.totalDist - this.rivalTarget.totalDist;
       if (rg > 0 && rg < 30 && this.rivalTarget.speed > v - 1) combatLane = insideSign * edge * 0.6;
     }
+    // BUILD 123: any fight that matters gets the same early cover — a car
+    // closing in the mirrors (within 30 m) in a battle worth >= 0.6
+    const Sm = mirror ? aiStakes(car, mirror) : 0;
+    if (!AI_CTRL.noMirror && !behind && mirror && mirror !== this.rivalTarget && Sm >= 0.6 && mirror.speed > v - 1 && combatLane == null && this.laneBlend >= 1 && !this.rcNeutral)
+      combatLane = insideSign * edge * 0.6;
     // never defend against a car that is lapping us — that's what blue
     // flags are for (and it has usually just been waved through)
     if (behind && behindLaps > 0) behind = null;
     this._pressured = !!(behind && behindGap < 15);
+    // pressure that builds: seconds with a car filling the mirrors (decays
+    // twice as fast once it drops back), and what that fight is worth
+    if (behind && behindGap < 14 && v > 20) { this._pressT = (this._pressT || 0) + dt; this._pressS = aiStakes(car, behind); }
+    else this._pressT = Math.max(0, (this._pressT || 0) - 2 * dt);
+    // just been passed? The car that was in the mirrors is now up the road:
+    // open a counter-attack window on it (aggressive drivers almost always
+    // have a go back; the calm ones when it matters)
+    if (!AI_CTRL.noCounter && this._lastBehind && ahead === this._lastBehind && aheadGap > 2 && aheadGap < 15 && !this.rcNeutral && aheadLaps === 0 && !ahead.inPit && !car.inPit
+        && !(this._counter && this._counter.target === ahead)) {
+      const want = aiAggr(this.driver) * 0.8 + aiStakes(car, ahead) * 0.6;
+      if (Math.random() < Math.min(0.95, 0.25 + want)) {
+        const aLat = t.lateral(ahead.x, ahead.z, ahead.trackIdx);
+        this._counter = { target: ahead, t: 6, side: Math.sign(aLat - myLatF) || 1 };
+        this.counters = (this.counters || 0) + 1;
+      }
+    }
+    if (this._counter) { this._counter.t -= dt; if (this._counter.t <= 0 || this.rcNeutral) this._counter = null; }
+    // (clearly behind — two cars side by side swap "ahead" and "behind" every
+    // frame, and that's not a pass) — kept until it's clearly gone
+    if (behind && behindGap > 3) this._lastBehind = behind;
+    else if (!behind && !(mirror && mirrorGap < 20)) this._lastBehind = null;
+    if (this._lastBehind && ahead === this._lastBehind && aheadGap > 2) this._lastBehind = null;
     if ((ahead && aheadGap < Math.max(20, v * 1.0)) || (behind && behindGap < 8) || this._guard > 0) this._trafT = 1.5;
     if (behind) {
       const attLat = t.lateral(behind.x, behind.z, behind.trackIdx);
@@ -727,7 +821,7 @@ class AIDriver {
         // FIA: a car >=50% alongside is entitled to room — do not squeeze it off
         if (combatLane == null) combatLane = baseLane;
         combatLane -= attSide * 0.7; // yield a little space on the attacker's side
-      } else if (!this._dodge && this.laneBlend >= 1 && overlap > (this.rivalTarget && behind === this.rivalTarget ? 0.05 : 0.2)) {
+      } else if (!this._dodge && this.laneBlend >= 1 && overlap > ((this.rivalTarget && behind === this.rivalTarget) ? 0.05 : 0.2 - (AI_CTRL.noOverlap ? 0 : 0.15) * Math.max(0, Math.min(1, this._pressS || 0)))) {
         combatLane = insideSign * edge * 0.6; // one move: cover the inside (earlier vs the rival)
       }
     }
@@ -922,7 +1016,11 @@ class AIDriver {
 
     // Racing the title rival: a touch more commitment (~0.8% more speed) while
     // within ~150m of the player on the road.
-    if (this.rivalTarget && Math.abs(this.rivalTarget.totalDist - car.totalDist) < 150) vAllow *= 1.008;
+    // (the push in a fight that matters is applied to the plan, up top — not
+    // here, after the following limits, where it let a car creep into the
+    // gearbox of the one it was fighting)
+    this._pushS = (this.rivalTarget && Math.abs(this.rivalTarget.totalDist - car.totalDist) < 150) ? 2
+      : (ahead && aheadGap < 40 && aheadLaps === 0 && !AI_CTRL.noPush) ? Math.max(0, aiStakes(car, ahead) - 0.4) / 0.6 : 0;
 
     // pit approach speed cap (set by main.js): arrive at the pit entry slowly
     if (this.speedCap != null) vAllow = Math.min(vAllow, this.speedCap);
