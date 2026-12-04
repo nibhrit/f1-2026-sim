@@ -1572,6 +1572,8 @@ function startSession() {
   $('delta-time').className = 't-val';
   // reset stewards for a fresh session
   G.penalties = {};
+  G.penServed = {};
+  G.yellows = [];
   G.penaltyFlash = {};
   G.raceFL = null;
   G.refCheckpoints = null;
@@ -2501,7 +2503,6 @@ function endRace() {
   G.cars.forEach(c => {
     if (c.bestLap != null && (!flCar || c.bestLap < flCar.bestLap)) flCar = c;
   });
-  const flTop10 = flCar ? rows.indexOf(flCar) < 10 : false;
   let nextLabel = null;
   if (G.seasonActive) {
     if (!G.seasonData.teamPoints) G.seasonData.teamPoints = {};
@@ -2514,12 +2515,7 @@ function endRace() {
         G.seasonData.teamPoints[team] = (G.seasonData.teamPoints[team] || 0) + SEASON_POINTS[i];
       }
     });
-    // fastest lap point: holder must finish in the top 10 (like real F1)
-    if (flCar && flTop10) {
-      const id = flCar.driver.id, team = flCar.driver.team;
-      G.seasonData.points[id] = (G.seasonData.points[id] || 0) + 1;
-      G.seasonData.teamPoints[team] = (G.seasonData.teamPoints[team] || 0) + 1;
-    }
+    // (BUILD 124: no fastest-lap point — F1 dropped it from 2025)
     G.seasonData.history.push({
       round: G.seasonData.round + 1,
       trackId: G.trackDef.id,
@@ -3598,6 +3594,7 @@ function updateHUD() {
       const pitTag = c.retired
         ? ' <span class="p-pen">DNF</span>'
         : (c.pitState ? ' <span class="p-pit">' + (c.driveThrough ? 'D-T' : 'PIT') + '</span>'
+           : c.phys.pitBound ? ' <span class="p-pit">BOX</span>'
            : c.blueBy ? ' <span class="p-blue">BLUE</span>' : '');
       // outstanding penalties, exactly as the real timing tower carries them:
       // accumulated time penalties, plus an unserved drive-through
@@ -3662,6 +3659,21 @@ function updateHUD() {
   // minimap dots (zoomed views follow the player's car)
   drawMinimapBase(G.track, $('minimap-canvas'), MAP_ZOOMS[G.mapZoom], p.phys.x, p.phys.z);
   const ctx = $('minimap-canvas').getContext('2d');
+  // local yellow flags: the marshal sector in yellow (BUILD 124)
+  if (G.yellows && G.yellows.length) {
+    const t = G.track;
+    ctx.save(); ctx.lineWidth = 5; ctx.lineCap = 'round';
+    for (const y of G.yellows) {
+      ctx.strokeStyle = y.double ? 'rgba(255,200,0,0.95)' : 'rgba(255,220,60,0.75)';
+      ctx.beginPath();
+      for (let d = y.a; d <= y.b; d += 12) {
+        const k = t.idxAtDist(((d % t.length) + t.length) % t.length), q = mapPoint(t, t.px[k], t.pz[k]);
+        if (d === y.a) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y);
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
   G.cars.forEach(c => {
     if (c.retired) return;                     // out of the race, off the map
     const pt = mapPoint(G.track, c.phys.x, c.phys.z);
@@ -3913,7 +3925,12 @@ function armPit(c) {
   const g = pitLaneGeom(G.track), L = G.track.length;
   const toEntry = ((g.entryStart - c.phys.lapDist) % L + L) % L;
   const inLane = pitS(G.track, c.phys.lapDist) <= g.total;
-  c.pitArmLap = c.phys.lap + ((toEntry < 120 || inLane) ? 1 : 0);
+  // BUILD 124: count to the pit entry the car will actually use, then which
+  // lap it'll be on when it gets there. (It used to just add a lap — but the
+  // entry sits before the line, so a car armed just past the line got sent
+  // round an extra time.)
+  const dist = inLane ? toEntry : (toEntry < 120 ? toEntry + L : toEntry);
+  c.pitArmLap = c.phys.lap + Math.floor((c.phys.lapDist + dist) / L);
   return c.pitArmLap > c.phys.lap; // true = it'll be next lap
 }
 
@@ -3924,15 +3941,25 @@ function armPit(c) {
 // approach before the entry, it moves to the pit side of the track and brakes
 // on a curve that reaches pit-entry speed exactly at the entry point.
 const PIT_APPROACH = 420;   // metres before the pit entry the approach starts
-const PIT_ENTRY_V = 24;     // m/s (~86 km/h) at the entry; limiter takes over
+const PIT_LIMIT_V = 22;     // m/s (~80 km/h) pit-lane speed limit
+// BUILD 124: braking for the pit limit happens ON THE PIT ENTRY ROAD, the way
+// it does in F1, not on the track. A car used to brake from racing speed to
+// 86 km/h before the entry even began — through the last corner and its exit,
+// often on the racing line — and anyone behind arrived flat out into it. Now
+// it moves to the pit side early, keeps its speed to the entry line and
+// brakes in the lane down to the limit at the speed-limit line.
+function pitEntryRoad(g, wg) {
+  // braking the pit road allows: entry speed that still makes the limit by
+  // the speed-limit line, at a firm (not maximum) deceleration
+  const decIn = Math.max(8, 20 * (0.35 + 0.65 * (wg == null ? 1 : wg)));
+  const limLine = Math.max(10, g.sEntryEnd - 6);
+  return { decIn, limLine, v0: Math.sqrt(PIT_LIMIT_V * PIT_LIMIT_V + 2 * decIn * limLine) };
+}
 function pitApproachTarget(c) {
   const g = pitLaneGeom(G.track), ld = c.phys.lapDist, L = G.track.length;
   if (!c.pitArmed || c.pitState || (c.pitArmLap != null && c.phys.lap < c.pitArmLap)) return null;
   const toEntry = ((g.entryStart - ld) % L + L) % L;
   if (toEntry <= 0 || toEntry > PIT_APPROACH) return null;
-  // Move across only once the track is straight: on short pit straights the
-  // approach used to drag cars to the pit side THROUGH the last corner, and in
-  // the wet they slid into the wall. Braking assumes the grip there is.
   const t = G.track, k = c.phys.trackIdx;
   // straight from here to the entry? (no corner left to take on the way in)
   let straight = true;
@@ -3940,16 +3967,57 @@ function pitApproachTarget(c) {
   for (let j = 0; j <= steps; j += 2) if (Math.abs(t.curv[(k + j) % t.n]) > 0.006) { straight = false; break; }
   const wg = typeof wetGrip === 'function' ? wetGrip(c.phys.compound, TRACK_WETNESS) : 1;
   const dec = Math.max(8, 16 * (0.35 + 0.65 * wg));
-  return { lane: straight ? -(g.edgeOff - 0.6) : null, vCap: Math.sqrt(PIT_ENTRY_V * PIT_ENTRY_V + 2 * dec * toEntry) };
+  const road = pitEntryRoad(g, wg);
+  // over to the pit side: on the straight run to the entry, and through the
+  // last corner too once inside ~160 m (part of the way, at a touch under
+  // racing speed — a full move across a corner put cars in the wall in the wet)
+  let lane = null, vCap = Math.sqrt(road.v0 * road.v0 + 2 * dec * toEntry);
+  if (straight) lane = -(g.edgeOff - 0.6);
+  else if (toEntry < 160) { lane = -(g.edgeOff - 0.6) * 0.6; vCap = Math.min(vCap, c.phys.speed > 30 ? c.phys.speed * 0.995 : 1e9); }
+  return { lane, vCap };
+}
+// where the pit entry's white line leaves the track edge (metres into the
+// entry road): before it the entry road is still the track's edge
+function pitLineStart(g, t) {
+  if (g._line0 != null) return g._line0;
+  const hw = t.width / 2;
+  let s0 = g.sEntryEnd;
+  for (let s = 0; s < g.sEntryEnd; s += 1) {
+    const o = pitLaneOffset(t, (g.entryStart + s) % t.length);
+    const mag = o == null ? g.edgeOff : -o;
+    if (mag - g.laneHalf - 0.15 > hw + 0.12) { s0 = s; break; }
+  }
+  return (g._line0 = s0);
+}
+// the car ahead of you on the road is pitting this lap: your engineer says so
+// (BUILD 124), with the car's BOX tag on the timing tower
+function updatePitWarn() {
+  if (G.mode !== 'race' || !G.raceStarted || !G.player || G.player.finished || G.player.retired) return;
+  const me = G.player, mp = me.phys;
+  if (me.pitState || mp.pitBound) return;
+  const L = G.track.length, g = pitLaneGeom(G.track);
+  if ((((g.entryStart - mp.lapDist) % L) + L) % L > 900) return;
+  for (const c of G.cars) {
+    if (c === me || c.retired || c.finished || c.pitState || !c.phys.pitBound) continue;
+    const raw = c.phys.totalDist - mp.totalDist, gap = ((raw % L) + L + L / 2) % L - L / 2;
+    if (gap > 0 && gap < 220 && c._boxWarnLap !== c.phys.lap) {
+      c._boxWarnLap = c.phys.lap;
+      radio(c.driver.id + ' AHEAD IS BOXING');
+      if (AUDIO.radioLine) AUDIO.radioLine('car_boxing', 'Car ahead is boxing.');
+      break;
+    }
+  }
 }
 function updatePitApproach(c) {
   // visible to the AI around it: a car slowing for the pit entry isn't an
   // obstacle to swerve round (BUILD 110)
   c.phys.pitBound = !!(c.pitArmed && !c.pitState && (c.pitArmLap == null || c.phys.lap >= c.pitArmLap));
-  if (!c.ai || c.failing) return;          // (a failing car: race control is pulling it over)
+  // (your car on autopilot is driven by its own AI and approaches the same way)
+  const ai = c.ai || (c.driver.player && G.autopilot ? c.autoAi : null);
+  if (!ai || c.failing) return;          // (a failing car: race control is pulling it over)
   const a = pitApproachTarget(c);
-  c.ai.laneOverride = a ? a.lane : null;
-  c.ai.speedCap = a ? a.vCap : null;
+  ai.laneOverride = a ? a.lane : null;
+  ai.speedCap = a ? a.vCap : null;
 }
 
 // FIA: a drive-through must be served within three laps of being notified,
@@ -4019,6 +4087,175 @@ function stewardMsg(text, kind) {
 
 // track-limits monitor: all four wheels beyond the line, carrying speed, for a
 // sustained moment = a strike. Quali → lap deleted; race → 3 strikes = +5s.
+// ---------- leaving the track and gaining an advantage (BUILD 124) ----------
+// A pass made with all four wheels off the road (cutting a chicane, round the
+// outside on the run-off) has to be handed back: the passed car must be in
+// front again within ~30 s, or it's 5 s. The AI gives such places back on its
+// own (lifts, moves aside); you get the call from race control.
+const ADV_WINDOW = 2.0, ADV_GIVEBACK = 30;
+function updateOffTrackAdvantage(dt) {
+  if (G.mode !== 'race' || !G.raceStarted || !G.track) return;
+  const t = G.track, L = t.length, hw = t.width / 2, now = G.simTime;
+  const neutral = typeof rcNeutral === 'function' && rcNeutral(G);
+  const run = G.cars.filter(c => !c.finished && !c.retired);
+  const rel = (a, b) => { const raw = a.phys.totalDist - b.phys.totalDist; return ((raw % L) + L + L / 2) % L - L / 2; };
+  for (const c of run) {
+    const p = c.phys;
+    if (c.pitState) { c._advUntil = 0; continue; }
+    const off = Math.abs(t.lateral(p.x, p.z, p.trackIdx)) > hw + 1.9;
+    const shoved = c._contactT != null && now - c._contactT < 1.5;     // forced off: no case to answer
+    if (off && p.speed > 20 && !shoved && !pitApproachTarget(c)) c._advUntil = now + ADV_WINDOW;
+    c._advRel = c._advRel || {};
+    for (const x of run) {
+      if (x === c) continue;
+      const g = rel(x, c);                       // + = x ahead of c
+      if (Math.abs(g) > 40) { c._advRel[x.driver.id] = null; continue; }
+      const was = c._advRel[x.driver.id];
+      const now1 = g > 2 ? 1 : g < -2 ? -1 : was;
+      // (BUILD 124: passing a running car in a yellow zone counts the same —
+      // a stopped or crawling car, or one in trouble, may be passed)
+      const yel = typeof inYellow === 'function' ? inYellow(c.phys.lapDist) : null;
+      const yelPass = yel && x.phys.speed > 12 && !x.rcSlow && !x.failing;
+      if (was === 1 && now1 === -1 && (now < (c._advUntil || 0) || yelPass) && !neutral && !x.pitState && !c._owe
+          && !(x._advUntil > now) && !(c.blueBy === x || x.blueBy === c) && (x.phys.totalDist - c.phys.totalDist) < L / 2) {
+        const why = now < (c._advUntil || 0) ? 'off track' : 'under yellow flags';
+        c._owe = { to: x, until: now + ADV_GIVEBACK, why };
+        stewardMsg('RACE CONTROL: ' + c.driver.id + ' GAINED A PLACE ' + why.toUpperCase() + ' — MUST GIVE IT BACK TO ' + x.driver.id, 'limits');
+        if (c.driver.player) {
+          showBanner((why === 'off track' ? 'GAINED OFF TRACK' : 'OVERTOOK UNDER YELLOW') + ' — GIVE THE PLACE BACK TO ' + x.driver.id, 3, '#ff8a85');
+          if (AUDIO.radioLine) AUDIO.radioLine(why === 'off track' ? 'give_back_track' : 'give_back_yellow', why === 'off track' ? 'You gained that off the track. Give the place back.' : 'You passed under yellow. Give the place back.');
+        }
+        if (c.ai) c.ai.yieldTo = x.phys;
+        if (x.ai) x.ai.passOk = c.phys;
+      }
+      if (now1 != null) c._advRel[x.driver.id] = now1;
+    }
+    // owed: handed back, gone, or out of time
+    const o = c._owe;
+    if (o) {
+      const x = o.to, settle = () => { if (c.ai) c.ai.yieldTo = null; if (x.ai && x.ai.passOk === c.phys) x.ai.passOk = null; c._owe = null; };
+      if (x.retired || x.finished || x.pitState || neutral) settle();
+      else if (rel(x, c) > 2) { settle(); if (c.driver.player) showBanner('PLACE GIVEN BACK', 1.4, '#2ecc71'); }
+      else if (now > o.until) { settle(); addPenalty(c, 5, o.why === 'under yellow flags' ? 'overtaking under yellow flags' : 'leaving the track and gaining an advantage'); }
+    }
+  }
+}
+
+// ---------- local yellow flags (BUILD 124) ----------
+// A car stopped or spun on or beside the road gets the marshal post's yellow:
+// the zone from ~200 m before it to 60 m past it. Single waved: lift, no
+// overtaking; double waved (a car on the road): slow right down. Overtaking
+// in a yellow zone has to be handed back (the same 30 s as an off-track
+// gain); racing through a double yellow at full speed is 5 s. The AI obeys.
+const YEL_BEFORE = 200, YEL_AFTER = 60;
+function addYellow(lapDist, dur, double, why) {
+  G.yellows = G.yellows || [];
+  const a = lapDist - YEL_BEFORE, b = lapDist + YEL_AFTER;
+  const ex = G.yellows.find(y => Math.abs(y.at - lapDist) < 80);
+  if (ex) { ex.until = Math.max(ex.until, G.simTime + dur); ex.double = ex.double || double; return; }
+  G.yellows.push({ at: lapDist, a, b, until: G.simTime + dur, double: !!double });
+  if (typeof stewardMsg === 'function') stewardMsg((double ? 'DOUBLE YELLOW' : 'YELLOW FLAG') + ' — ' + why, 'limits');
+}
+function inYellow(lapDist) {
+  if (!G.yellows || !G.yellows.length) return null;
+  const L = G.track.length;
+  let best = null;
+  for (const y of G.yellows) {
+    const d = ((lapDist - y.a) % L + L) % L;
+    if (d <= y.b - y.a && (!best || y.double)) best = y;
+  }
+  return best;
+}
+function updateYellows(dt) {
+  if (G.mode !== 'race' || !G.raceStarted || !G.track) return;
+  const t = G.track, hw = t.width / 2, now = G.simTime;
+  G.yellows = (G.yellows || []).filter(y => y.until > now);
+  const neutral = typeof rcNeutral === 'function' && rcNeutral(G);
+  // stopped / spun cars raise the yellow where they are
+  for (const c of G.cars) {
+    if (c.finished || c.pitState) continue;
+    const p = c.phys;
+    if (c.retired) {
+      if (!c._yelDone && c.retireAt != null && now - c.retireAt < 2) { c._yelDone = true; if (!neutral) addYellow(p.lapDist, 60 + Math.random() * 30, Math.abs(t.lateral(p.x, p.z, p.trackIdx)) < hw + 0.5, c.driver.id + ' STOPPED'); }
+      continue;
+    }
+    const stopped = p.speed < 6 && p.lap >= 1 && now > 20;
+    c._stopT = stopped ? (c._stopT || 0) + dt : 0;
+    if (c._stopT > 1.5 && !neutral) {
+      const onRoad = Math.abs(t.lateral(p.x, p.z, p.trackIdx)) < hw + 0.5;
+      addYellow(p.lapDist, 14, onRoad, c.driver.id + (onRoad ? ' STOPPED ON TRACK' : ' OFF TRACK'));
+      c._stopT = -30;                              // one call per stop
+    }
+  }
+  // the AI: no attacking in a yellow zone, and lift (more for a double)
+  for (const c of G.cars) {
+    const ai = c.ai || (c.driver.player && G.autopilot ? c.autoAi : null);
+    if (!ai) continue;
+    const y = !neutral && !c.pitState ? inYellow(c.phys.lapDist) : null;
+    ai.yellow = y ? (y.double ? 2 : 1) : 0;
+  }
+  // you: the flag on the HUD, and the double-yellow speed check
+  const me = G.player;
+  if (me && !me.finished && !me.retired && !me.pitState && !neutral) {
+    const y = inYellow(me.phys.lapDist);
+    if (y && !me._yelShown) { me._yelShown = true; showBanner(y.double ? 'DOUBLE YELLOW — SLOW DOWN, NO OVERTAKING' : 'YELLOW FLAG — NO OVERTAKING', 2.2, '#ffd12e'); }
+    if (!y) me._yelShown = false;
+    if (y && y.double && typeof rcRefProfile === 'function') {
+      const ref = rcRefProfile(G.track)[me.phys.trackIdx] || 60;
+      me._dyT = me.phys.speed > 0.92 * ref ? (me._dyT || 0) + dt : Math.max(0, (me._dyT || 0) - dt);
+      if (me._dyT > 1.2 && !y._penMe) { y._penMe = true; addPenalty(me, 5, 'ignoring double yellow flags'); }
+    } else me._dyT = 0;
+  }
+}
+
+// ---------- defending: one move, no moving under braking (BUILD 124) ----------
+// With a car close behind on a straight: weaving (changing direction again
+// and again) or moving across once you're on the brakes is unsporting. The
+// first offence is the black-and-white flag, after that 5 s. (Your car only:
+// the AI already makes a single move.)
+function updateDefendingRules(dt) {
+  if (G.mode !== 'race' || !G.raceStarted || !G.player || G.autopilot) return;
+  const me = G.player, p = me.phys, t = G.track, L = t.length;
+  if (me.finished || me.retired || me.pitState) return;
+  if (typeof rcNeutral === 'function' && rcNeutral(G)) return;
+  const st = me._def || (me._def = { ext: null, dir: 0, moves: 0, brakeT: 0, brakeLat: null, warned: 0, cool: 0 });
+  st.cool -= dt;
+  let att = null, ag = 1e9;
+  for (const c of G.cars) {
+    if (c === me || c.retired || c.finished || c.pitState) continue;
+    const raw = p.totalDist - c.phys.totalDist, g = ((raw % L) + L + L / 2) % L - L / 2;
+    if (g > 0 && g < ag) { ag = g; att = c; }
+  }
+  const lat = t.lateral(p.x, p.z, p.trackIdx);
+  const straight = Math.abs(t.curv[p.trackIdx]) < 0.003 && Math.abs(t.curv[(p.trackIdx + 20) % t.n]) < 0.004;
+  const threat = att && ag < 22 && att.phys.speed > p.speed - 2 && p.speed > 35;
+  const offence = (why) => {
+    st.cool = 10; st.moves = 0; st.dir = 0; st.ext = lat;
+    st.warned++;
+    if (st.warned === 1) {
+      stewardMsg('BLACK AND WHITE FLAG: ' + me.driver.id + ' — ' + why, 'limits');
+      showBanner('BLACK & WHITE FLAG — ' + why.toUpperCase(), 2.6, '#e8e8e8');
+    } else addPenalty(me, 5, why);
+  };
+  // moving under braking: a lateral shift once the brakes are on, with the
+  // other car right there
+  if (p.brake > 0.4 && p.speed > 30 && att && ag < 14 && straight) {
+    if (st.brakeLat == null) { st.brakeLat = lat; st.brakeT = 0; }
+    st.brakeT += dt;
+    if (st.brakeT < 0.9 && Math.abs(lat - st.brakeLat) > 1.0 && st.cool <= 0) offence('moving under braking');
+  } else { st.brakeLat = null; st.brakeT = 0; }
+  if (!straight || !threat) { st.ext = null; st.dir = 0; st.moves = 0; return; }
+  // direction changes: a move is 1.2 m or more of travel one way
+  if (st.ext == null) { st.ext = lat; st.dir = 0; st.moves = 0; }
+  if (st.dir === 0) { if (Math.abs(lat - st.ext) > 1.2) { st.dir = Math.sign(lat - st.ext); st.moves = 1; st.ext = lat; } }
+  else if (Math.sign(lat - st.ext) === st.dir) st.ext = lat;              // still going the same way
+  else if (Math.abs(lat - st.ext) > 1.2) {                               // changed direction
+    st.dir = -st.dir; st.moves++; st.ext = lat;
+    // one move, and back towards the line once, is allowed; a third is weaving
+    if (st.moves >= 3 && st.cool <= 0) offence('more than one change of direction');
+  }
+}
+
 function checkTrackLimits(dt) {
   if (!G.raceStarted) return;
   for (const c of G.cars) {
@@ -4487,6 +4724,14 @@ function pitInput(c, dt) {
   const steer = Math.max(-1, Math.min(1, da * 2.2));
 
   if (c.pitState === 'stopped') {
+    // BUILD 124: an outstanding time penalty is served first — the car sits
+    // stationary for it, nobody touches it, then the stop begins
+    if (c.penHold > 0) {
+      c.penHold -= dt;
+      if (c.driver.player) { const el = document.getElementById('msg-banner'); if (el && G.msgTimer > 0 && /PENALTY/.test(el.textContent)) el.textContent = 'SERVING PENALTY — ' + Math.max(0, c.penHold).toFixed(1) + 's'; }
+      p.speed = 0;
+      return { throttle: 0, brake: 0, steer: 0 };
+    }
     // player's stationary time is decided by the reaction-light game
     if (c.driver.player && G.pitGame && !G.pitGame.done) {
       advancePitGame(c, dt);
@@ -4494,8 +4739,22 @@ function pitInput(c, dt) {
       c.pitTimer -= dt;
     }
     if (c.pitTimer <= 0) {
-      c.pitState = 'exiting';
-      if (c.driver.player) AUDIO.beep(700, 0.2, 0.12); // wheel-gun release
+      // BUILD 124: no unsafe release. The crew holds the car while another is
+      // coming down the fast lane alongside the box (within ~30 m behind it).
+      const sB = pitS(t, p.lapDist);
+      const coming = (G.cars || []).some(o => {
+        if (o === c || o.retired || !(o.pitState === 'entering' || o.pitState === 'exiting')) return false;
+        const d = sB - pitS(t, o.phys.lapDist);
+        return d > -4 && d < 30 && o.phys.speed > 4;
+      });
+      if (coming) {
+        c.pitTimer = 0;
+        if (c.driver.player && !c._holdSaid) { c._holdSaid = true; showBanner('HOLD — CAR IN THE FAST LANE', 1.2, '#ffd12e'); }
+      } else {
+        c._holdSaid = false;
+        c.pitState = 'exiting';
+        if (c.driver.player) AUDIO.beep(700, 0.2, 0.12); // wheel-gun release
+      }
     }
     // Pin the car dead still. Returning brake:1 made the physics engage reverse
     // gear (braking at zero speed backs the car up), so the car crept backwards
@@ -4504,17 +4763,23 @@ function pitInput(c, dt) {
     p.speed = 0;
     return { throttle: 0, brake: 0, steer: 0 };
   }
-  let vTarget = 22; // pit speed limit (auto-enforced)
+  let vTarget = PIT_LIMIT_V; // pit speed limit (auto-enforced)
   if (c.pitState === 'entering') {
     const sNow = pitS(t, p.lapDist);
+    // still on the entry road: brake down to the limit by the speed-limit line
+    const wgE = typeof wetGrip === 'function' ? wetGrip(p.compound, TRACK_WETNESS) : 1;
+    const road = pitEntryRoad(g, wgE);
+    // (read a moment ahead: the pedal takes a beat to bite)
+    const sLook = sNow + p.speed * 0.2;
+    const entryRamp = sLook < road.limLine ? Math.sqrt(PIT_LIMIT_V * PIT_LIMIT_V + 2 * road.decIn * (road.limLine - sLook)) : PIT_LIMIT_V;
     // double-stack: if the team-mate is still in the box, queue just behind it
     const mate = (G.cars || []).find(o => o !== c && o.driver.team === c.driver.team && o.pitState === 'stopped');
     const stopAt = mate ? boxS - 7.5 : boxS;
     const dBox = Math.max(0, stopAt - sNow);      // distance to the stop point
-    vTarget = Math.min(22, Math.sqrt(2 * 7 * dBox));
+    vTarget = Math.min(entryRamp, Math.sqrt(2 * 7 * dBox));
     // a drive-through never stops: stay at pit speed and rejoin
     if (c.driveThrough) {
-      vTarget = 22;
+      vTarget = entryRamp;
       if (sNow > g.sExitStart && sNow <= g.total) c.pitState = 'exiting';
     } else if (mate && sNow >= stopAt - 1.5 && sNow <= g.total) {
       p.speed = Math.max(0, p.speed - 9 * dt);  // waiting for the team-mate
@@ -4522,6 +4787,18 @@ function pitInput(c, dt) {
     } else if (sNow >= boxS - 1.5 && sNow <= g.total && p.speed < 3) {
       c.pitState = 'stopped';
       c.pitStopStart = G.simTime;
+      // a time penalty still owed is served here, before any work (FIA): it
+      // comes off the race-time total and the car is held for it instead
+      const owed = (G.mode === 'race' && G.penalties && G.penalties[c.driver.id]) || 0;
+      c.penHold = 0;
+      if (owed > 0) {
+        c.penHold = owed;
+        G.penalties[c.driver.id] = 0;
+        G.penServed = G.penServed || {};
+        G.penServed[c.driver.id] = (G.penServed[c.driver.id] || 0) + owed;
+        stewardMsg('STEWARDS: ' + c.driver.id + ' SERVES ' + owed + 's PENALTY AT THE STOP', 'coll');
+        if (c.driver.player) showBanner('SERVING PENALTY — ' + owed.toFixed(1) + 's', owed + 0.5, '#ff8a85');
+      }
       if (c.driver.player) {
         // stationary time resolved by the reaction-light game
         c.pitTimer = 99;
@@ -4536,9 +4813,23 @@ function pitInput(c, dt) {
       return { throttle: 0, brake: 0, steer: 0 };
     }
   }
+  // BUILD 124: follow the car ahead in the pit lane (cars now arrive at road
+  // speed and brake in the lane — a train of them used to run into each other)
+  if (c.pitState === 'entering' || c.pitState === 'exiting') {
+    const sMe = pitS(t, p.lapDist), latMe = t.lateral(p.x, p.z, p.trackIdx);
+    let gapA = 1e9, vA = 0;
+    for (const o of (G.cars || [])) {
+      if (o === c || !o.pitState || o.retired) continue;
+      const gs = pitS(t, o.phys.lapDist) - sMe;
+      if (gs <= 0 || gs > 60 || gs >= gapA) continue;
+      if (Math.abs(t.lateral(o.phys.x, o.phys.z, o.phys.trackIdx) - latMe) > 2.6) continue;   // a box, not the fast lane
+      gapA = gs; vA = o.phys.speed;
+    }
+    if (gapA < 1e9) vTarget = Math.min(vTarget, Math.sqrt(vA * vA + 2 * 14 * Math.max(0, gapA - 8)));
+  }
   let throttle = 0, brake = 0;
   if (p.speed > vTarget + 0.5) brake = Math.min(1, (p.speed - vTarget) * 0.3);
-  else if (p.speed < vTarget - 0.8) throttle = 0.7;
+  else if (p.speed < Math.min(vTarget, PIT_LIMIT_V) - 0.8) throttle = 0.7;   // (never accelerate past the limit in the lane)
   return { throttle, brake, steer };
 }
 
@@ -5011,7 +5302,7 @@ function stepSim(dt) {
   if (started) dtWatch();
   updateBlueFlags(dt);
   updateBattleStakes(dt);
-  if (started) updateBattleRadio(dt);
+  if (started) { updateBattleRadio(dt); updatePitWarn(); updateYellows(dt); updateOffTrackAdvantage(dt); updateDefendingRules(dt); }
   // qualifying clock: count down; drop the chequered flag at zero
   if (started && G.mode === 'qualify') {
     if (G.qualiTime > 0) {
@@ -5070,6 +5361,7 @@ function stepSim(dt) {
       }
       if (c.ai && !c.pitArmed) weatherPitCheck(c);
       if (pitsOpen && c.ai && !c.pitArmed) aiUndercutCheck(c);
+      if (!c.ai) { c._wasPit = c._wasPitNow; c._wasPitNow = !!c.pitState; if (c.pitState) c._wasPit = false; }
       updatePitApproach(c);
       // the pit-lane machine takes over AT the pit entry (it used to start 40m
       // past it, so cars had already missed the entry when it kicked in)
@@ -5081,7 +5373,26 @@ function stepSim(dt) {
       if (!c.ai && !c.pitState) {
         const sP = pitS(G.track, c.phys.lapDist);
         const latP = G.track.lateral(c.phys.x, c.phys.z, c.phys.trackIdx);
+        // BUILD 124: the pit exit line. Just out of the pits, keep to the pit
+        // side of the white line until it ends; crossing it is 5 s.
+        if (c._wasPit) c._exitWatch = true;
+        if (c._exitWatch) {
+          const d = sP - pg.total;
+          if (d < -2 || d > (pg.exitBlend || 0)) c._exitWatch = false;
+          else if (d > 0 && latP > -pitExitLineMag(pg, G.track.width / 2, d)) {
+            c._exitWatch = false;
+            if (G.mode === 'race' && G.raceStarted) addPenalty(c, 5, 'crossing the pit exit line');
+          }
+        }
+        // BUILD 124: the pit entry line. You have to be over on the pit side
+        // of the track (within ~2.6 m of that edge) by the time the white line
+        // leaves the track edge; diving across it later is a 5 s penalty.
+        const l0 = pitLineStart(pg, G.track);
+        if (sP <= l0 + 3) { if (latP < -(G.track.width / 2 - 2.6)) c._pitSideOK = true; }
+        else if (sP > pg.total) c._pitSideOK = false;
         if (sP < pg.sEntryEnd && latP < -(G.track.width / 2 + 1.0)) {
+          if (!c._pitSideOK && G.mode === 'race' && G.raceStarted) addPenalty(c, 5, 'crossing the pit entry line');
+          c._pitSideOK = false;
           c.pitArmed = true; c.pitArmLap = null;
           c.pitState = 'entering'; c.pitLaneStart = G.simTime; pitEvent(c);
           if (c.driveThrough) showBanner('PIT ENTRY — DRIVE-THROUGH', 2.0, '#ff8a85');
@@ -5261,5 +5572,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 123';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 124';
 })();

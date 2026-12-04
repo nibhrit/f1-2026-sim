@@ -59,6 +59,10 @@ b_mistake|He's locked up! Go, go, go!
 b_mistake|He's run wide! Go for it!
 b_attack|He's covering the inside. Try the outside, or set up the switchback.
 b_defend|He's all over you. Cover the inside into the braking zones.
+car_boxing|Car ahead is boxing.
+car_boxing|Car in front is pitting this lap.
+give_back_track|You gained that off the track. Give the place back.
+give_back_yellow|You passed under yellow. Give the place back.
 EOF
 )
 

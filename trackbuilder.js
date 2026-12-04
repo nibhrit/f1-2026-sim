@@ -1814,6 +1814,9 @@ function pitLaneGeom(track) {
     // the start/finish line, so ALWAYS compare positions with pitS(), never
     // raw lap distance)
     total, sEntryEnd: entryLen, sBox, sExitStart, sExitEnd: total,
+    // BUILD 124: the pit exit line runs on along the track edge past the end
+    // of the exit road — a rejoining car stays on its pit side until it ends
+    exitBlend: 120, exitLineIn: 3.0,
     // absolute lap distances, for drawing and markers
     entryStart, entryEnd: at(entryLen), boxDist: at(sBox), exitStart: at(sExitStart), exitEnd: at(total),
     // working lane (where the boxes are) between the fast lane and the garages

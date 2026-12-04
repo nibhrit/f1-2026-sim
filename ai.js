@@ -466,6 +466,8 @@ class AIDriver {
     // racing the title rival (0.8%), or any fight that matters (up to 0.4%):
     // a touch more commitment on the plan itself
     if (this._pushS) vAllow *= this._pushS >= 2 ? 1.008 : 1 + 0.004 * Math.min(1, this._pushS);
+    // local yellow (set by main.js, BUILD 124): lift; a double yellow, slow right down
+    if (this.yellow) vAllow *= this.yellow >= 2 ? 0.86 : 0.97;
     // BUILD 123: a late-braking lunge reads its plan a few metres back, so it
     // brakes that much later and carries the extra speed into the corner —
     // with the risk that brings (a lock-up, running wide, the cutback)
@@ -559,7 +561,8 @@ class AIDriver {
       if (other === car || other.finished || other.dead) continue;  // finished/retired cars aren't racing
       const gap = roadGap(other);
       const dd = Math.hypot(other.x-car.x, other.z-car.z);
-      if (gap > 0 && gap < 55 && dd < 58 && gap < aheadGap) { aheadGap = gap; ahead = other; aheadLaps = Math.round((other.totalDist - car.totalDist - gap) / L); }
+      // (a car already in the pit lane is behind the white line, not in our way)
+      if (gap > 0 && gap < 55 && dd < 58 && gap < aheadGap && !(other.inPit && !car.inPit)) { aheadGap = gap; ahead = other; aheadLaps = Math.round((other.totalDist - car.totalDist - gap) / L); }
       if (gap > 0 && gap < 70 && dd < 72 && gap < laneGap && !other.inPit
           && Math.abs(t.lateral(other.x, other.z, other.trackIdx) - myLatF) < 3.0) { laneGap = gap; laneAhead = other; }
       if (gap < 0 && gap > -15 && dd < 22 && -gap < behindGap) { behindGap = -gap; behind = other; behindLaps = Math.round((other.totalDist - car.totalDist - gap) / L); }
@@ -652,7 +655,7 @@ class AIDriver {
       const roadOK = vs < 0.7 * prof[laneAhead.trackIdx] - 1 && !(this.rcNeutral && vs > 0.5 * (this.rcCap || v));
       // BUILD 122: the car that overtook us under the VSC / safety car is
       // giving the place back — go straight round it
-      const owed = this.rcPassOk && laneAhead === this.rcPassOk;
+      const owed = (this.rcPassOk && laneAhead === this.rcPassOk) || (this.passOk && laneAhead === this.passOk);
       if (owed || ((roadOK || (this.rcUnlap && vs < v + 1)) && !laneAhead.pitBound && (this.rcUnlap || vs < 0.7 * ref - 1 || (launch && vs < 0.8 * ref - 0.5 && v > vs - 1)) && (laneAhead.decelNow || 0) < 8)) {
         const best = dodgeLane(laneAhead, laneGap, 0);
         if (best != null) this._dodge = { lane: best, car: laneAhead, t: 4 };
@@ -719,7 +722,7 @@ class AIDriver {
       const backmarker = aheadLaps < 0;                          // a car we're lapping
       const pace = backmarker || closing > (counter ? 0.1 : 0.7 - 0.4 * Sa) || car.drsOpen || (car.tow || 0) > (counter ? 0.15 : 0.4);
       const overlapAhead = aheadGap < carLen * 0.67;            // our nose past its rear third
-      if (lappingUs || this.laneBlend < 1 || (this.rcNeutral && !this.rcRestartNear)) this.attack = null;
+      if (lappingUs || this.laneBlend < 1 || (this.rcNeutral && !this.rcRestartNear) || this.yellow) this.attack = null;
       else {
         const a = this.attack;
         if (a && a.target !== ahead) this.attack = null;
@@ -829,8 +832,9 @@ class AIDriver {
     // Blue flags (set by main.js): a car is about to lap us. Stop fighting,
     // get off the racing line on the side away from it, and lift a little so
     // it's past within a few hundred metres.
-    if (this.blueFor) {
-      const lp = this.blueFor;
+    // (BUILD 124: the same when we owe a car a place we gained off the track)
+    if (this.blueFor || this.yieldTo) {
+      const lp = this.blueFor || this.yieldTo;
       const myLat = t.lateral(car.x, car.z, car.trackIdx);
       const hisLat = t.lateral(lp.x, lp.z, lp.trackIdx);
       const lineHere = rl ? rl[kAhead] : 0;
@@ -861,6 +865,10 @@ class AIDriver {
       if (this._pitOut.d > 450 || (this._pitOut.d > 150 && (this._latDem || 0) < 3 && Math.abs(t.curv[kAhead]) < 0.003)) this._pitOut = null;
       else if (combatLane == null) combatLane = this._pitOut.side * edge * 0.85;
     }
+    // BUILD 124: a car ahead heading for the pits will be on the pit side and
+    // braking into the lane — stay off that side of the road behind it
+    if (combatLane == null && ahead && ahead.pitBound && !car.pitBound && aheadGap < 140 && aheadLaps === 0)
+      combatLane = Math.max(baseLane, Math.min(edge, 1.5));
     let targetLane = combatLane != null ? combatLane : baseLane;
     this._dbgCombat = combatLane;
     // pit approach (set by main.js): hold the pit-lane side of the track

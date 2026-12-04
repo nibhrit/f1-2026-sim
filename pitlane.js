@@ -118,7 +118,10 @@ function buildPitComplex(track, grp, theme, terrainY) {
   // cross it and you're in the pits
   lineAlong(0, g.sEntryEnd + 2, s => Math.max(hw + 0.12, magAtS(s) - g.laneHalf - 0.15), 0.3, WHITE);
   // pit exit line: from the end of the pit wall back to the track edge
-  lineAlong(g.sExitStart - 2, g.total, s => Math.max(hw + 0.12, magAtS(s) - g.laneHalf - 0.15), 0.3, WHITE);
+  lineAlong(g.sExitStart - 2, g.total, s => Math.max(hw - (g.exitLineIn || 3), magAtS(s) - g.laneHalf - 0.15), 0.3, WHITE);
+  // ...and on along the track (BUILD 124): rejoin on its pit side, cross it
+  // and it's a penalty
+  lineAlong(g.total, g.total + (g.exitBlend || 0), s => pitExitLineMag(g, hw, s - g.total), 0.3, WHITE);
   // outer edge of the fast lane on the entry/exit roads
   lineAlong(0, g.sEntryEnd, s => magAtS(s) + g.laneHalf - 0.2, 0.2, WHITE);
   lineAlong(g.sExitStart, g.total, s => magAtS(s) + g.laneHalf - 0.2, 0.2, WHITE);
@@ -280,6 +283,9 @@ function buildPitComplex(track, grp, theme, terrainY) {
 
 // Which side-barrier offset to use on the pit side at sample k (signed,
 // negative = pit side), or null where the garages themselves are the wall.
+// the exit line beyond the exit road: exitLineIn metres inside the track
+// edge (the exit road merges onto the track's edge strip), on to exitBlend
+function pitExitLineMag(g, hw, d) { return hw - (g.exitLineIn || 3); }
 function pitSideBarrierOff(track, k, boff) {
   const g = pitLaneGeom(track), s = pitS(track, track.dist[k]);
   if (s > g.total) return -boff;
