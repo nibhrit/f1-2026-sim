@@ -225,7 +225,7 @@ function rcGreen(G) {
   rc.mode0 = rc.mode;
   rc.mode = 'green'; rc.timer = 0;
   for (const c of G.cars) {
-    c.rcGhost = null; c.rcUnlap = false; c.rcGo = false; c.rcQueued = false; c.rcPastSC = false; c._rcLap0 = null; c.rcDelta = null; c.rcOwed = null;
+    c.rcGhost = null; c.rcUnlap = false; c.rcGo = false; c.rcQueued = false; c.rcPastSC = false; c._rcLap0 = null; c.rcDelta = null; c.rcOwed = null; c.rcJoined = false;
     for (const a of [c.ai, c.autoAi]) if (a) { a.rcCap = null; a.rcNeutral = false; a.rcUnlap = false; a.rcPassOk = null; a.rcRestart = false; a.rcRestartNear = false; }
     c._rcReact = null;
   }
@@ -287,11 +287,26 @@ function rcPlayerChecks(G, dt) {
   const st = rc.pl || (rc.pl = { warned: 0, sec: null, pass: null, passT: 0 });
   const grace = rc.t - (rc.since || 0) < 6;
   const sec = Math.floor(pl.phys.lapDist / t.length * RC_SECTORS);
-  if (st.sec != null && sec !== st.sec && !grace && (pl.rcDelta || 0) < -0.15) {
-    st.warned++;
-    if (st.warned === 1) rcBanner('SLOW DOWN: STAY ABOVE THE MINIMUM TIME', 2.6, '#ff8a85');
-    else rcPenalty(pl, 5, 'exceeding the ' + (rc.mode === 'vsc' || rc.mode === 'vscEnding' ? 'VSC' : 'safety car') + ' minimum time');
-  }
+  // BUILD 127: the FIA rule, as written — be above the minimum time (a
+  // positive delta) at least once in every marshalling sector, until you've
+  // reached the queue. It used to judge the instant you crossed each light
+  // panel, and penalise again at every panel after the first warning.
+  // Now: a whole sector below the delta is an offence; the first is a
+  // warning, then 5 s — and another only once you've been back on the right
+  // side of the delta and gone under again (a new offence, not the same one).
+  const dNow = pl.rcDelta;                         // null = in the queue: no delta to keep
+  const okNow = dNow == null || dNow >= -0.15;
+  if (st.sec == null || sec !== st.sec) {
+    if (st.sec != null && !st.secOK && !grace) {
+      if (!st.locked) {
+        st.warned++;
+        if (st.warned === 1) rcBanner('SLOW DOWN — KEEP THE DELTA POSITIVE', 2.6, '#ff8a85');
+        else { rcPenalty(pl, 5, 'exceeding the ' + (rc.mode === 'vsc' || rc.mode === 'vscEnding' ? 'VSC' : 'safety car') + ' minimum time'); st.locked = true; }
+      }
+    }
+    st.secOK = okNow;
+  } else if (okNow) st.secOK = true;
+  if (st.locked) { st.posT = dNow == null || dNow > 0 ? (st.posT || 0) + dt : 0; if (st.posT > 3) { st.locked = false; st.posT = 0; } }
   st.sec = sec;
   // overtaking: a car that was just ahead of you on the road is now behind,
   // and it wasn't in the pits or slowing with a problem — give it back
@@ -411,7 +426,9 @@ function rcHud(G) {
   else if (pl && (rc.mode === 'sc' || rc.mode === 'scIn') && pl.rcQueued && pl.rcGap < 1e8) txt += '<div style="font-size:12px;letter-spacing:1px;margin-top:2px;color:#cdd8f0">GAP AHEAD ' + Math.round(pl.rcGap) + ' m</div>';
   if (pl && !pl.pitState && pl.rcDelta != null && !pl.retired && !pl.finished) {
     const d = pl.rcDelta;
-    txt += '<div style="font-size:12px;letter-spacing:1px;margin-top:2px;color:' + (d >= 0 ? '#5dff9b' : '#ff6b6b') + '">DELTA ' + (d >= 0 ? '+' : '') + d.toFixed(1) + '</div>';
+    // (BUILD 127: what the delta asks of you — stay positive until you reach the queue)
+    txt += '<div style="font-size:12px;letter-spacing:1px;margin-top:2px;color:' + (d >= 0 ? '#5dff9b' : '#ff6b6b') + '">'
+      + (d >= 0 ? ((rc.mode === 'sc' || rc.mode === 'scIn') ? 'CATCH THE QUEUE · ' : '') : 'SLOW DOWN · ') + 'DELTA ' + (d >= 0 ? '+' : '') + d.toFixed(1) + '</div>';
   }
   const key = txt + ending;
   if (key === rcHudKey) return;
@@ -484,7 +501,7 @@ function rcDeploySC(G, dur) {
   rc.mode = 'sc'; rc.timer = dur; rc.scCount = (rc.scCount || 0) + 1; rc.since = rc.t; rc.wasSC = true;
   rc.scLaps = 0; rc.unlapDone = false; rc.unlapMsg = false; rc.scInT = 0;
   rc.bunched = false; rc.bunchMsg = false; rc.lightsOut = false; rc.went = false; rc.goAt = null; rc.goDist = null; rc.hang = null;
-  for (const c of G.cars) { c.rcGhost = null; c.rcUnlap = false; c.rcGo = false; c.rcQueued = false; }
+  for (const c of G.cars) { c.rcGhost = null; c.rcUnlap = false; c.rcGo = false; c.rcQueued = false; c.rcJoined = false; }
   if (rc.pl && rc.pl.pass) rcOwe(rc.pl.pass, null);
   rc.pl = { warned: 0, sec: null, pass: null, passT: 0 };
   // the safety car comes out ahead of the leader
@@ -631,7 +648,7 @@ function rcScStep(G, dt) {
   for (const c of G.cars) {
     if (c.finished || c.retired) continue;
     const ai = c.ai || (c.driver.player && G.autopilot ? c.autoAi : null);
-    if (c.pitState) { c.rcGhost = null; if (ai) ai.rcCap = null; continue; }
+    if (c.pitState) { c.rcGhost = null; c.rcJoined = false; if (ai) ai.rcCap = null; continue; }   // (out of the pits: catch the queue again, on the delta)
     const p = c.phys;
     // restart: released at the control line
     if (rc.mode === 'restart') {
@@ -682,8 +699,12 @@ function rcScStep(G, dt) {
         const toLine = t.length - p.lapDist;
         ai.rcRestartNear = toLine < 220;
       }
-    } else if (gap > 60 && rc.mode !== 'restart' && !rc.lightsOut) {
+    } else if (gap > 60 && rc.mode !== 'restart' && !rc.lightsOut && !c.rcJoined) {
       // still catching the queue: stay above the minimum time
+      // (BUILD 127: only until you've reached it — a car that's joined the
+      // queue and dropped back, or had the car ahead peel into the pits, used
+      // to be put back on a fresh delta with a 2 s buffer and penalised for
+      // closing up again)
       if (c.rcGhost == null) c.rcGhost = p.totalDist + Math.max(10, p.speed * 2.0);
       const kC = RC_SC_CATCH / RC_VSC_PACE;
       const vg = rcRefSpeed(t, rcIdxAt(t, c.rcGhost)) * kC;
@@ -695,6 +716,7 @@ function rcScStep(G, dt) {
     } else {
       // in the queue: hold station ~20 m behind the car ahead
       c.rcQueued = true; c.rcGhost = null; c.rcDelta = null;
+      if (gap <= 60) c.rcJoined = true;
       const vA = ah ? ah.speed : vRef;
       const want = RC_SC_GAP + 0.3 * p.speed;      // ~1.5-2 car lengths in the slow stuff, more at speed
       cap = Math.max(0, Math.min(vA + 8, vA + 0.4 * (gap - want)));
@@ -742,7 +764,7 @@ function rcRedFlag(G, why) {
   // classification at the red flag: race distance, retired cars out
   const order = G.cars.filter(c => !c.retired && !c.finished).sort((a, b) => b.phys.totalDist - a.phys.totalDist);
   rc.redOrder = order.map(c => ({ id: c.driver.id, laps: Math.max(0, Math.floor(c.phys.totalDist / L)) }));
-  for (const c of G.cars) { c.rcGhost = null; c.rcUnlap = false; c.rcGo = false; c.rcQueued = false; c.rcPastSC = false; }
+  for (const c of G.cars) { c.rcGhost = null; c.rcUnlap = false; c.rcGo = false; c.rcQueued = false; c.rcPastSC = false; c.rcJoined = false; }
   rcBanner('RED FLAG — ' + rc.redWhy, 3.5, '#ff4040');
   rcRcMsg('RACE CONTROL: RED FLAG — ' + rc.redWhy + '. All cars to the pit lane.', 'coll');
   rcRadio('Red flag. Red flag. The race is stopped. We can change tyres and fix the car.', 'red');
