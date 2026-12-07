@@ -2061,11 +2061,40 @@ $('tp-confirm').addEventListener('click', () => {
 });
 
 // ---------- banner ----------
-function showBanner(text, secs, color) {
+// BUILD 126: on-screen messages. The big centre banner sat right over the
+// track and fired again and again in a fight (flags, limits, radio, penalties).
+// Now only the big moments get it (lights out, the flag, the result, a red
+// flag, a session starting); everything else is a small line in the race
+// feed, out of the line of sight, two at a time, never repeated within a few
+// seconds.
+const BIG_BANNER = /^(LIGHTS OUT|CHEQUERED FLAG|FINAL LAP|RACE OVER|DISQUALIFIED|QUALIFYING —|PRACTICE —|FREE PRACTICE —|QUALIFIED P|QUALIFYING SKIPPED|SESSION ENDED|RED FLAG|RESUMING|STANDING RESTART)|WINS THE RACE$|^NEW (TRACK RECORD|BEST LAP)/;
+function showBanner(text, secs, color, big) {
+  if (!big && !BIG_BANNER.test(text) && G.state === 'driving') { feedMsg(text, color, secs); return; }
   banner.textContent = text;
   banner.style.color = color || '#fff';
   banner.style.display = 'block';
   G.msgTimer = secs;
+}
+const FEED_MAX = 2, FEED_REPEAT_MS = 6000;
+const feedSeen = new Map();
+function feedMsg(text, color, secs, kind) {
+  const box = $('stewards');
+  if (!box) return;
+  const now = performance.now();
+  // the same line again within a few seconds: just keep the one already up
+  const last = feedSeen.get(text);
+  if (last && now - last.t < FEED_REPEAT_MS && last.el && last.el.isConnected) { last.t = now; return; }
+  const el = document.createElement('div');
+  el.className = 'steward-msg feed' + (kind ? ' ' + kind : '');
+  if (color) el.style.borderLeftColor = color;
+  if (color && kind !== 'limits' && kind !== 'coll') el.style.color = color;
+  el.textContent = text;
+  box.appendChild(el);
+  while (box.children.length > FEED_MAX) box.removeChild(box.firstChild);
+  feedSeen.set(text, { t: now, el });
+  if (feedSeen.size > 40) feedSeen.clear();
+  const ms = Math.max(2200, Math.min(4200, (secs || 2.5) * 1000));
+  setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 600); }, ms);
 }
 
 // ---------- timing ----------
@@ -3270,8 +3299,11 @@ function radio(text) {
   if (G.radioQ.length < 4) G.radioQ.push(text);
 }
 function pumpRadio() {
-  if (!G.radioQ || !G.radioQ.length || (G.msgTimer || 0) > 0.2) return;
-  showBanner('📻 ' + G.radioQ.shift(), 3.0, '#7fd1ff');
+  if (!G.radioQ || !G.radioQ.length) return;
+  const now = performance.now();
+  if (G._radioFeedT && now - G._radioFeedT < 2500) return;     // one line at a time
+  G._radioFeedT = now;
+  feedMsg('📻 ' + G.radioQ.shift(), '#7fd1ff', 3.5, 'radio');
 }
 
 // current running order, the same way the timing tower ranks it
@@ -4071,18 +4103,14 @@ function addPenalty(car, secs, reason, kind) {
   G.penaltyFlash[id] = G.simTime;
   const who = car.driver.id;
   stewardMsg((kind === 'limits' ? 'TRACK LIMITS: ' : 'STEWARDS: ') + who + '  +' + secs + 's — ' + reason, kind);
-  if (car.driver.player) showBanner('STEWARDS: +' + secs + 's — ' + reason.toUpperCase(), 2.6, '#ff5c5c');
+  // (BUILD 126: the stewards' line above is highlighted when it's yours — no
+  // second, bigger copy of it)
 }
 
 function stewardMsg(text, kind) {
-  const box = $('stewards');
-  if (!box) return;
-  const el = document.createElement('div');
-  el.className = 'steward-msg' + (kind === 'limits' ? ' limits' : '');
-  el.textContent = text;
-  box.appendChild(el);
-  while (box.children.length > 2) box.removeChild(box.firstChild);
-  setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 600); }, 4200);
+  // (other cars' business stays small and short; yours is highlighted)
+  const mine = G.player && text.indexOf(G.player.driver.id) >= 0;
+  feedMsg(text, null, mine ? 4 : 3, (kind === 'limits' ? 'limits' : 'coll') + (mine ? ' me' : ''));
 }
 
 // track-limits monitor: all four wheels beyond the line, carrying speed, for a
@@ -4121,7 +4149,7 @@ function updateOffTrackAdvantage(dt) {
           && !(x._advUntil > now) && !(c.blueBy === x || x.blueBy === c) && (x.phys.totalDist - c.phys.totalDist) < L / 2) {
         const why = now < (c._advUntil || 0) ? 'off track' : 'under yellow flags';
         c._owe = { to: x, until: now + ADV_GIVEBACK, why };
-        stewardMsg('RACE CONTROL: ' + c.driver.id + ' GAINED A PLACE ' + why.toUpperCase() + ' — MUST GIVE IT BACK TO ' + x.driver.id, 'limits');
+        if (!c.driver.player) stewardMsg('RACE CONTROL: ' + c.driver.id + ' GAINED A PLACE ' + why.toUpperCase() + ' — MUST GIVE IT BACK TO ' + x.driver.id, 'limits');
         if (c.driver.player) {
           showBanner((why === 'off track' ? 'GAINED OFF TRACK' : 'OVERTOOK UNDER YELLOW') + ' — GIVE THE PLACE BACK TO ' + x.driver.id, 3, '#ff8a85');
           if (AUDIO.radioLine) AUDIO.radioLine(why === 'off track' ? 'give_back_track' : 'give_back_yellow', why === 'off track' ? 'You gained that off the track. Give the place back.' : 'You passed under yellow. Give the place back.');
@@ -4255,7 +4283,6 @@ function updateDefendingRules(dt) {
     st.cool = 10; st.moves = 0; st.dir = 0; st.ext = lat;
     st.warned++;
     if (st.warned === 1) {
-      stewardMsg('BLACK AND WHITE FLAG: ' + me.driver.id + ' — ' + why, 'limits');
       showBanner('BLACK & WHITE FLAG — ' + why.toUpperCase(), 2.6, '#e8e8e8');
     } else addPenalty(me, 5, why);
   };
@@ -4309,7 +4336,7 @@ function checkTrackLimits(dt) {
           const n = c.limitStrikes;
           if (n <= STEW.warnLimit) {
             stewardMsg('TRACK LIMITS: ' + c.driver.id + ' — WARNING (' + n + '/' + STEW.warnLimit + ')', 'limits');
-            if (c.driver.player) showBanner('TRACK LIMITS WARNING ' + n + '/' + STEW.warnLimit, 1.6, '#e8b64c');
+            // (the stewards' line above is yours, highlighted — no second copy)
           } else if (n === STEW.warnLimit + 1) {
             addPenalty(c, 5, 'track limits', 'limits');
           } else if (n === STEW.warnLimit + 2) {
@@ -5308,7 +5335,7 @@ function updateBlueFlags(dt) {
         c.bluePenalised = true;
         addPenalty(c, BLUE_PEN, 'ignoring blue flags');
         stewardMsg('STEWARDS: ' + c.driver.id + ' +' + BLUE_PEN + 's — IGNORING BLUE FLAGS', 'coll');
-        if (c.driver.player) showBanner('+' + BLUE_PEN + 's — IGNORING BLUE FLAGS', 3, '#ff5c5c');
+        // (shown once, as the stewards' line)
       }
     } else c.blueT = 0;
   }
@@ -5602,5 +5629,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 125';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 126';
 })();

@@ -212,12 +212,18 @@
   #tp-confirm { margin-top:14px; width:100%; text-align:center; }
 
   /* stewards ticker */
-  #stewards { position:absolute; bottom:70px; left:50%; transform:translateX(-50%); z-index:13;
-    display:flex; flex-direction:column; gap:5px; align-items:center; pointer-events:none; }
-  .steward-msg { background:rgba(20,10,10,.86); border:1px solid #c0392b; border-left:5px solid #c0392b;
-    border-radius:5px; padding:6px 16px; font-size:12.5px; font-weight:800; letter-spacing:1px; color:#ffd7cf;
-    transition:opacity .5s; text-transform:uppercase; }
-  .steward-msg.limits { border-color:#e8b64c; border-left-color:#e8b64c; color:#ffe9c0; }
+  /* BUILD 126: the race feed — every routine message (flags, stewards, radio,
+     pit calls) as a small line low in the middle, over your own car rather
+     than the road ahead; two at most */
+  #stewards { position:absolute; bottom:126px; left:50%; transform:translateX(-50%); z-index:13;
+    display:flex; flex-direction:column; gap:4px; align-items:center; pointer-events:none; max-width:min(560px, 70vw); }
+  .steward-msg { background:rgba(10,14,26,.78); border:1px solid rgba(255,255,255,.08); border-left:4px solid #8fa3c8;
+    border-radius:4px; padding:3px 11px; font-size:11.5px; font-weight:800; letter-spacing:.8px; color:#dfe8ff;
+    transition:opacity .5s; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:100%; }
+  .steward-msg.coll { border-left-color:#c0392b; color:#ffd7cf; }
+  .steward-msg.limits { border-left-color:#e8b64c; color:#ffe9c0; }
+  .steward-msg.radio { border-left-color:#7fd1ff; text-transform:none; font-style:italic; }
+  .steward-msg.me { background:rgba(40,12,12,.88); font-size:12.5px; }
 
   #timing { left:24px; top:24px; padding:12px 18px; min-width:230px; }
   #timing .t-row { display:flex; justify-content:space-between; gap:18px; font-size:14px; margin:3px 0; }
@@ -271,7 +277,7 @@
   #rain-haze { position:absolute; inset:0; pointer-events:none; z-index:11; opacity:0; transition:opacity 1.2s;
     background:radial-gradient(ellipse at 50% 60%, rgba(150,165,185,0) 40%, rgba(150,165,185,0.35) 100%); }
 
-  #msg-banner { position:absolute; top:18%; left:50%; transform:translateX(-50%); font-size:52px; font-weight:900; font-style:italic;
+  #msg-banner { position:absolute; top:11%; left:50%; transform:translateX(-50%); font-size:38px; font-weight:900; font-style:italic; white-space:nowrap;
     letter-spacing:4px; text-shadow:0 3px 18px rgba(0,0,0,.8); display:none; z-index:15; }
 
   #start-lights { position:absolute; top:12%; left:50%; transform:translateX(-50%); display:none; gap:14px; z-index:15; }
@@ -371,11 +377,11 @@
   body.touch #speedo { right:auto; left:50%; bottom:6px; transform:translateX(-50%) scale(.56); transform-origin:bottom center; }
   body.touch #pit-hint { right:auto; left:50%; bottom:118px; transform:translateX(-50%); }
   body.touch #close-gaps { bottom:104px; transform:translateX(-50%) scale(.8); transform-origin:bottom center; }
-  body.touch #stewards { bottom:auto; top:64px; transform:translateX(-50%) scale(.85); transform-origin:top center; }
+  body.touch #stewards { bottom:136px; transform:translateX(-50%) scale(.85); transform-origin:bottom center; max-width:60vw; }
   body.touch #title-battle { top:58px; }
   body.touch #box-call { top:96px; pointer-events:auto; }
   body.touch .bc-chip { min-width:46px; padding:8px 8px; font-size:17px; }
-  body.touch #msg-banner { font-size:28px; top:22%; }
+  body.touch #msg-banner { font-size:20px; top:12%; }
   body.touch #pit-ui { top:56px; transform:translateX(-50%) scale(.8); transform-origin:top center; }
   body.touch #start-lights { top:58px; transform:translateX(-50%) scale(.75); transform-origin:top center; }
   body.touch #tyre-picker { bottom:8px; transform:translateX(-50%) scale(.82); transform-origin:bottom center; }
@@ -751,22 +757,22 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/SSAOPass.js"></script>
-<script src="tiltmath.js?v=125"></script>
-<script src="touch.js?v=125"></script>
-<script src="trackdata.js?v=125"></script>
-<script src="tracks.js?v=125"></script>
-<script src="audio.js?v=125"></script>
-<script src="carmodel.js?v=125"></script>
-<script src="elevations.js?v=125"></script>
-<script src="trackbuilder.js?v=125"></script>
-<script src="pitlane.js?v=125"></script>
-<script src="scenery.js?v=125"></script>
-<script src="racelines.js?v=125"></script>
-<script src="racingline.js?v=125"></script>
-<script src="physics.js?v=125"></script>
-<script src="ai.js?v=125"></script>
-<script src="rules.js?v=125"></script>
-<script src="racecontrol.js?v=125"></script>
-<script src="main.js?v=125"></script>
+<script src="tiltmath.js?v=126"></script>
+<script src="touch.js?v=126"></script>
+<script src="trackdata.js?v=126"></script>
+<script src="tracks.js?v=126"></script>
+<script src="audio.js?v=126"></script>
+<script src="carmodel.js?v=126"></script>
+<script src="elevations.js?v=126"></script>
+<script src="trackbuilder.js?v=126"></script>
+<script src="pitlane.js?v=126"></script>
+<script src="scenery.js?v=126"></script>
+<script src="racelines.js?v=126"></script>
+<script src="racingline.js?v=126"></script>
+<script src="physics.js?v=126"></script>
+<script src="ai.js?v=126"></script>
+<script src="rules.js?v=126"></script>
+<script src="racecontrol.js?v=126"></script>
+<script src="main.js?v=126"></script>
 </body>
 </html>
