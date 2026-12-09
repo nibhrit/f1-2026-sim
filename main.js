@@ -741,6 +741,10 @@ function syncAssistButtons() {
     if (m2) m2.textContent = 'Music: ' + (AUDIO.musicOn ? 'On' : 'Off');
     const rd = document.getElementById('as-radio');
     if (rd) { rd.textContent = 'ENGINEER ' + (AUDIO.radioOn ? 'ON' : 'OFF'); rd.classList.toggle('selected', AUDIO.radioOn); }
+    const rv = document.getElementById('as-radio-vol');
+    if (rv && AUDIO.radioVol) rv.textContent = 'RADIO VOL ' + AUDIO.radioVol.toUpperCase();
+    const rv2 = document.getElementById('btn-radiovol2');
+    if (rv2 && AUDIO.radioVol) rv2.textContent = 'Radio Volume: ' + AUDIO.radioVol.charAt(0).toUpperCase() + AUDIO.radioVol.slice(1);
   };
   window.__audioLabels = audioLabels;
   const onClick = (id, fn) => { const b = document.getElementById(id); if (b) b.addEventListener('click', () => { AUDIO.init(); fn(); audioLabels(); }); };
@@ -748,6 +752,9 @@ function syncAssistButtons() {
   onClick('btn-music2', () => AUDIO.setMusic(!AUDIO.musicOn));
   onClick('as-sound', () => AUDIO.toggleMute());
   onClick('as-radio', () => AUDIO.setRadio(!AUDIO.radioOn));
+  // radio volume: low / med / high — plays a line so you can hear the level
+  onClick('btn-radiovol2', () => { if (AUDIO.cycleRadioVol) AUDIO.cycleRadioVol(); if (!AUDIO.radioOn) AUDIO.setRadio(true); AUDIO.radioLine('test', 'Radio check. Loud and clear.'); });
+  onClick('as-radio-vol', () => { if (AUDIO.cycleRadioVol) AUDIO.cycleRadioVol(); if (!AUDIO.radioOn) AUDIO.setRadio(true); AUDIO.radioLine('test', 'Radio check. Loud and clear.'); });
   // radio check: plays a line straight from the tap (which is also what lets
   // a phone speak at all) and says which voice is in use
   onClick('as-radio-test', () => {
@@ -5632,5 +5639,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 128';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 129';
 })();

@@ -29,9 +29,14 @@ const AUDIO = (() => {
   let prefs = {}; try { prefs = JSON.parse(localStorage.getItem('outlap_audio') || '{}'); } catch (e) {}
   let muted = prefs.sound === false;
   let radioOn = prefs.radio !== false;          // engineer radio (BUILD 116)
+  // BUILD 129: radio volume, a setting (LOW / MED / HIGH). The radio used to
+  // run at 1.5x through a hard saturator with the car ducked to 30% — it
+  // drowned the race out. MED now sits just over the engine at full chat.
+  const RADIO_LEVELS = { low: 0.22, med: 0.40, high: 0.70 };
+  let radioVol = RADIO_LEVELS[prefs.radioVol] ? prefs.radioVol : 'med';
   let bus = null;
   let musicOn = prefs.music !== false;
-  const savePrefs = () => { try { localStorage.setItem('outlap_audio', JSON.stringify({ sound: !muted, music: musicOn, radio: radioOn })); } catch (e) {} };
+  const savePrefs = () => { try { localStorage.setItem('outlap_audio', JSON.stringify({ sound: !muted, music: musicOn, radio: radioOn, radioVol })); } catch (e) {} };
   let volume = 0.55;
   let player = null;               // player voice
   const opp = [];                  // rival voices
@@ -481,7 +486,7 @@ const AUDIO = (() => {
     if (shaper) return shaper;
     shaper = ctx.createWaveShaper();
     const n = 1024, c = new Float32Array(n);
-    for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(2.2 * x) / Math.tanh(2.2); }
+    for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(1.4 * x) / Math.tanh(1.4); }   // (a little radio grit, not a wall of compression)
     shaper.curve = c;
     return shaper;
   }
@@ -501,13 +506,13 @@ const AUDIO = (() => {
     const src = ctx.createBufferSource(); src.buffer = buf;
     const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 330;
     const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3400;
-    const g = ctx.createGain(); g.gain.value = 1.5;
+    const g = ctx.createGain(); g.gain.value = RADIO_LEVELS[radioVol];
     src.connect(hp); hp.connect(lp); lp.connect(radioShaper()); shaper.connect(g); g.connect(master);
     src.start(t0 + 0.08);
     const end = t0 + 0.08 + buf.duration;
     squelch(end, 0.12);
     // the car goes quiet under the radio
-    if (bus) { bus.gain.setTargetAtTime(0.3, t0, 0.06); bus.gain.setTargetAtTime(1, end + 0.1, 0.3); }
+    if (bus) { bus.gain.setTargetAtTime(0.6, t0, 0.08); bus.gain.setTargetAtTime(1, end + 0.1, 0.3); }   // (the car dips under the radio, doesn't vanish)
     radioUntil = end + 0.35;
     return true;
   }
@@ -542,7 +547,9 @@ const AUDIO = (() => {
       if (!voice) voice = pickVoice();
       const u = new window.SpeechSynthesisUtterance(String(text));
       if (voice) u.voice = voice;
-      u.rate = 1.1; u.pitch = 0.95; u.volume = 1;
+      // (the device voice can't go through the game's mixer: set it to the
+      // radio level and the game volume, so it isn't louder than everything)
+      u.rate = 1.1; u.pitch = 0.95; u.volume = Math.min(1, RADIO_LEVELS[radioVol] * 1.25 * (volume / 0.55));
       u.onstart = () => { sayOk = true; };
       if (ctx) beep(1250, 0.05, 0.08);       // radio click
       if (sy.paused) sy.resume();
@@ -560,7 +567,8 @@ const AUDIO = (() => {
     return say(text);
   }
   function setRadio(on) { radioOn = !!on; if (!radioOn) shutUp(); savePrefs(); return radioOn; }
+  function cycleRadioVol() { radioVol = ({ low: 'med', med: 'high', high: 'low' })[radioVol] || 'med'; savePrefs(); return radioVol; }
   function voiceInfo() { return { clips: Object.keys(voiceLines).length, speech: !!synth(), speechOk: sayOk }; }
 
-  return { say, shutUp, primeSay, radioLine, setRadio, get radioOn(){return radioOn;}, voiceInfo, init, update, beep, crash, whoosh, toggleMute, setMusic, get musicOn(){return musicOn;}, musicStart, musicDuck, background, get muted(){return muted;} };
+  return { say, shutUp, primeSay, radioLine, setRadio, cycleRadioVol, get radioVol(){return radioVol;}, get radioOn(){return radioOn;}, voiceInfo, init, update, beep, crash, whoosh, toggleMute, setMusic, get musicOn(){return musicOn;}, musicStart, musicDuck, background, get muted(){return muted;} };
 })();
