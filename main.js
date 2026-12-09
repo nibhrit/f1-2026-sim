@@ -4828,7 +4828,7 @@ function pitInput(c, dt) {
     const mate = (G.cars || []).find(o => o !== c && o.driver.team === c.driver.team && o.pitState === 'stopped');
     const stopAt = mate ? boxS - 7.5 : boxS;
     const dBox = Math.max(0, stopAt - sNow);      // distance to the stop point
-    vTarget = Math.min(entryRamp, Math.sqrt(2 * 7 * dBox));
+    vTarget = Math.min(entryRamp, Math.sqrt(2 * 4.5 * dBox));   // (BUILD 128: slow enough to turn into the box)
     // a drive-through never stops: stay at pit speed and rejoin
     if (c.driveThrough) {
       vTarget = entryRamp;
@@ -4871,10 +4871,13 @@ function pitInput(c, dt) {
     const sMe = pitS(t, p.lapDist), latMe = t.lateral(p.x, p.z, p.trackIdx);
     let gapA = 1e9, vA = 0;
     for (const o of (G.cars || [])) {
-      if (o === c || !o.pitState || o.retired) continue;
+      // (BUILD 128: a car sat in its box is in the working lane, never in your
+      // way — following it is what parked you behind the car in the box ahead
+      // of yours until its stop was done)
+      if (o === c || !o.pitState || o.pitState === 'stopped' || o.retired) continue;
       const gs = pitS(t, o.phys.lapDist) - sMe;
       if (gs <= 0 || gs > 60 || gs >= gapA) continue;
-      if (Math.abs(t.lateral(o.phys.x, o.phys.z, o.phys.trackIdx) - latMe) > 2.6) continue;   // a box, not the fast lane
+      if (Math.abs(t.lateral(o.phys.x, o.phys.z, o.phys.trackIdx) - latMe) > 2.2) continue;   // a box, not the fast lane
       gapA = gs; vA = o.phys.speed;
     }
     if (gapA < 1e9) vTarget = Math.min(vTarget, Math.sqrt(vA * vA + 2 * 14 * Math.max(0, gapA - 8)));
@@ -5629,5 +5632,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 127';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 128';
 })();

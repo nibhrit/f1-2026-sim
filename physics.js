@@ -187,7 +187,10 @@ class CarPhysics {
     const lat = t.lateral(this.x, this.z, this.trackIdx);
     const hw = t.width/2;
     const onKerb = Math.abs(lat) > hw && Math.abs(lat) < hw + 1.6;
-    const onGrass = Math.abs(lat) >= hw + 1.6;
+    // (BUILD 128: the pit lane is paved — it lies beyond the track edge, so it
+    // used to count as grass: 40% traction and 45% grip in the lane, which is
+    // why a car crawled out of its box and overshot the limit braking in)
+    const onGrass = Math.abs(lat) >= hw + 1.6 && !this.inPit;
     this.offTrack = onGrass;
     this.onKerb = onKerb;
 

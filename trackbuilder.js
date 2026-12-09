@@ -1842,7 +1842,10 @@ function pitCarOffset(track, lapDist, boxS) {
   const base = pitLaneOffset(track, lapDist);
   if (base == null || boxS == null) return base;
   const g = pitLaneGeom(track), s = pitS(track, lapDist);
-  const w = s <= boxS ? _ss(boxS - 26, boxS - 5, s) : 1 - _ss(boxS + 3, boxS + 24, s);
+  // (BUILD 128: in and out of the box at a real angle — over ~13 m in and
+  // ~10 m out, inside one box's length. The long 21 m swings passed within a
+  // car's width of the cars stopped in the neighbouring boxes.)
+  const w = s <= boxS ? _ss(boxS - 14, boxS - 1, s) : 1 - _ss(boxS + 1, boxS + 11, s);
   return base + (-g.workOff - base) * w;
 }
 
