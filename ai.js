@@ -19,7 +19,7 @@ let AI_CTRL = { look: 0.22, lookMin: 6, lookMax: 30, gain: 3.0, preview: 0.10, f
 // wet, all had to stay clean), less a 2% margin. The planner's own
 // grip model is cautious — a driver who leans on the tyres (as you do) is
 // 3-10% a lap quicker — so this is a multiplier on it: [dry, wet].
-const AI_EDGE = {"abudhabi":[1.117,1.039],"australia":[1.2,1.129],"austria":[1.117,1.117],"azerbaijan":[1.156,1.078],"bahrain":[1.2,1.11],"belgium":[1.121,0.997],"brazil":[1.162,1.156],"britain":[1.078,1.078],"canada":[1.078,1.078],"china":[1.078,0.997],"hungary":[1.2,1.078],"italy":[1.039,1.035],"japan":[1.035,1.073],"madrid":[1.176,1.078],"mexico":[1.162,1.078],"miami":[1.064,1.121],"monaco":[1.0,0.96],"netherlands":[1.039,1.078],"qatar":[1.117,1.039],"saudi":[1.156,1.078],"singapore":[1.2,1.156],"spain":[1.176,1.117],"usa":[1.039,1.035],"vegas":[1.176,1.11]};
+const AI_EDGE = {"abudhabi":[1.117,1.039],"australia":[1.2,1.129],"austria":[1.117,1.117],"azerbaijan":[1.156,1.078],"bahrain":[1.2,1.11],"belgium":[1.121,0.997],"brazil":[1.162,1.156],"britain":[1.078,1.078],"canada":[1.078,1.078],"china":[1.078,0.997],"hungary":[1.2,1.078],"italy":[1.039,1.035],"japan":[1.035,1.073],"madrid":[1.176,1.078],"mexico":[1.162,1.078],"miami":[1.064,1.121],"monaco":[1.0,0.96],"netherlands":[1.039,1.078],"qatar":[1.117,1.039],"saudi":[1.156,1.078],"singapore":[1.2,1.156],"spain":[1.12,1.117],"usa":[1.039,1.035],"vegas":[1.176,1.11]};
 // racing close (a car within ~1 s ahead, alongside or right behind) a driver
 // leaves some of that margin back — full attack in clean air only
 let AI_TRAFFIC_KEEP = 0.5;

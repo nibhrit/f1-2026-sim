@@ -2342,21 +2342,28 @@ function endQualify() {
     })), G.weekend ? 'Start Race' : null);
 }
 
-// skip qualifying: AI grid from simulated times, player slotted in at random
+// skip qualifying: AI grid from simulated times. BUILD 130: you go where your
+// car and the difficulty put you (it used to be a random P1-P22): your time is
+// estimated from every AI car's — scaled by car pace (your team's car on this
+// circuit) and driver level (you count as an average driver at this difficulty).
 function skipQualify() {
   finishQualiSim(true);
-  const rows = G.qualiAITimes.map(q => ({ id:q.driver.id, name:q.driver.name, team:q.driver.team, time:q.time, tyre:q.tyre, me:false }));
+  const rows = G.qualiAITimes.map(q => ({ id:q.driver.id, name:q.driver.name, team:q.driver.team, time:q.time, tyre:q.tyre, me:false, driver:q.driver }));
   rows.sort((a,b) => a.time - b.time);
-  const slot = Math.floor(Math.random()*22); // random P1..P22
-  { const meD = playerDriver(); rows.splice(slot, 0, { id:meD.id, name:meD.name, team:meD.team, time:null, me:true }); }
+  const meD = playerDriver();
+  const relMe = projRelPace({ driver: meD });
+  const est = projMedian(rows.filter(r => r.time > 0 && r.time < 9999).map(r => r.time * relMe / projRelPace({ driver: r.driver })));
+  let slot = rows.length;
+  if (est) { slot = rows.findIndex(r => r.time > est); if (slot < 0) slot = rows.length; }
+  rows.splice(slot, 0, { id:meD.id, name:meD.name, team:meD.team, time:est, me:true });
   G.gpGrid = rows.map(r => r.id);
   if (G.seasonActive) saveSeasonProgress('race');  // grid banked
   const myPos = slot + 1;
   showBanner('QUALIFYING SKIPPED — P' + myPos, 2.5, '#ffd12e');
-  showResults('Qualifying (P' + myPos + ' - RANDOM GRID) — ' + G.trackDef.gp,
+  showResults('Qualifying (P' + myPos + ', ESTIMATED) — ' + G.trackDef.gp,
     rows.map((r,i)=>({
       pos:i+1, name:r.name, team:r.team, me:r.me,
-      val: r.me ? 'SKIPPED' : fmtTime(r.time) + (r.tyre ? tyreTag(r.tyre) : ''),
+      val: r.me ? 'SKIPPED · est. ' + (est ? fmtTime(est) : '—') : fmtTime(r.time) + (r.tyre ? tyreTag(r.tyre) : ''),
     })), 'Start Race');
 }
 
@@ -2373,35 +2380,48 @@ function endQualifyEarly() {
   if (G.mode !== 'qualify') return;
   finishQualiSim(true);
   const fRemain = Math.max(0, Math.min(1, G.qualiTime / QUALI_TIME));
+  // BUILD 130: only as much as the conditions allow. Rain on its way: nobody
+  // improves once it's arrived (only the dry minutes before it count). A
+  // drying track: everyone goes quicker as it dries.
+  const w = G.weather, p0 = 1 - fRemain;
+  const wetAt = p => {
+    if (w.scenario === 'drying') return Math.min(w.wetness, Math.max(0.05, 0.72 * (1 - p)));
+    if (w.scenario === 'incoming') return Math.max(w.wetness, w.peak * Math.max(0, Math.min(1, (p - (w.arriveFrac - 0.15)) / 0.35)));
+    return w.wetness;
+  };
+  let fUse = fRemain, wetBest = w.wetness;
+  for (let i = 1; i <= 20; i++) {
+    const p = p0 + (1 - p0) * i / 20, x = wetAt(p);
+    if (x > w.wetness + 0.05 && fUse === fRemain) fUse = fRemain * (i - 1) / 20;   // rain's here: no more improving
+    if (fUse === fRemain) wetBest = Math.min(wetBest, x);
+  }
+  const tyreFor = x => idealCategory(x) === 2 ? 'wet' : idealCategory(x) === 1 ? 'inter' : 'soft';
+  const lapF = x => 1 + PROJ.KW * (1 - Math.min(1, wetGrip(tyreFor(x), x)));
+  const dryGain = Math.max(0, 1 - lapF(wetBest) / lapF(w.wetness));
   G.qualiAITimes.forEach(q => {
     // top drivers extract more from extra track time; up to ~2% at a full session
-    const gain = fRemain * (0.3 + q.driver.skill * 0.7) * 0.02;
+    const gain = fUse * (0.3 + q.driver.skill * 0.7) * 0.02 + dryGain * (0.75 + 0.25 * q.driver.skill);
     q.time *= (1 - gain);
   });
   G.state = 'driving';        // leave the pause screen
   showScreen(null);
-  if (fRemain > 0.05) showBanner('SESSION ENDED — RIVALS STILL PUSHING…', 2, '#ffd12e');
+  if (fRemain > 0.05) showBanner(fUse < fRemain - 0.02 ? 'SESSION ENDED — RAIN COMING, LITTLE LEFT TO GAIN'
+    : dryGain > 0.005 ? 'SESSION ENDED — TRACK DRYING, RIVALS GO QUICKER…' : 'SESSION ENDED — RIVALS STILL PUSHING…', 2, '#ffd12e');
   endQualify();
 }
 
 $('btn-endq').addEventListener('click', endQualifyEarly);
 
-// ---------- End race now (BUILD 107) ----------
-// Stop driving and take the result where the race stands: every car still
-// running — you included — is projected to the flag at its own recent race
-// pace (plus a pit stop if it still owes the mandatory one), lapped cars take
-// the flag on their next crossing after the winner, and the race is classified
-// exactly as a normal finish (penalties included). Instant: nothing is
-// re-simulated.
+// ---------- End race now (BUILD 107, BUILD 130) ----------
+// Stop driving and take the result where the race stands. BUILD 130: the rest
+// of the race is played out lap by lap, instantly (projectRest below) — pace,
+// tyres, the stops every car still has to make, weather, penalties, traffic —
+// and classified exactly like a normal finish. (BUILD 107 ran each car at its
+// last 3 laps' pace and never made the stops: ending on lap 2 of a 50-lap race
+// disqualified the whole field for a mandatory stop nobody had had time for.)
 function endRaceNow() {
   if (G.mode !== 'race' || !G.raceStarted || G.endedRace || !G.track) return;
   const L = G.track.length, total = G.raceLaps * L, now = G.simTime;
-  const PIT_LOSS = 22;
-  const lapPace = c => {
-    if (c._recent && c._recent.length) return c._recent.reduce((a, b) => a + b, 0) / c._recent.length;
-    if (c.phys.totalDist > 200 && now > 10) return L / (c.phys.totalDist / now) * 0.98;   // lap 1: average so far, a touch quicker than the start lap
-    return c.bestLap || L / 55;
-  };
   // (BUILD 111) a car already failing, or one whose failure was coming before
   // the flag, doesn't make it: it's out
   for (const c of G.cars) {
@@ -2412,37 +2432,405 @@ function endRaceNow() {
       c.retireReason = (typeof rcFailName === 'function') ? rcFailName(c.failing ? c.failing.type : plan) : 'mechanical failure';
     }
   }
-  const run = G.cars.filter(c => !c.finished && !c.retired);
-  const proj = new Map();
-  for (const c of run) {
-    const lt = lapPace(c), rem = Math.max(0, total - c.phys.totalDist);
-    const owes = (mandatoryStopMissed(c) && !c.pitState ? PIT_LOSS : 0) + (c.driveThrough && !c.pitState ? 20 : 0);
-    proj.set(c, { lt, t: now + rem / L * lt + owes });
-  }
-  // the winner's time: earliest of anyone already finished or projected
-  let TL = Infinity, winner = null;
-  for (const c of G.cars) if (c.finished && c.finishTime < TL) { TL = c.finishTime; winner = c; }
-  for (const [c, p] of proj) if (p.t < TL) { TL = p.t; winner = c; }
-  for (const [c, p] of proj) {
-    let fin = p.t, laps = G.raceLaps;
-    if (fin > TL + 1e-6) {
-      // still on track when the winner takes the flag: done on the next crossing
-      const distAtTL = c.phys.totalDist + (TL - now) / p.lt * L;
-      const lapsAtTL = Math.floor(distAtTL / L);
-      if (lapsAtTL < G.raceLaps) {
-        laps = lapsAtTL + 1;
-        fin = now + ((laps * L - c.phys.totalDist) / L) * p.lt;
-      }
-    }
-    c.finished = true; c.phys.finished = true; c.finishTime = fin;
-    c.lapsDone = Math.min(G.raceLaps, laps); c.finishDist = c.lapsDone * L;
-  }
-  if (!G.firstFinish || TL < G.firstFinish) { G.firstFinish = TL; if (winner) G.winnerId = winner.driver.id; }
+  G.projFromLap = projLeadLap();
+  const pr = projectRest();
+  if (pr) projApply(pr);
   if (G.endTimer) { clearTimeout(G.endTimer); G.endTimer = null; }
   G.raceEndedEarly = true;
   showScreen(null);
   G.state = 'driving';
   endRace();
+}
+
+// ---------- Rest-of-race projection (BUILD 130) ----------
+// Plays out the laps still to run, for every car still racing, in a few
+// milliseconds:
+//  - PACE: each car's clean green-flag pace — no standing start, no in/out
+//    laps, no safety car or VSC running — timed over its recent running against
+//    a common lap profile (so half a lap counts as well as a whole one), with
+//    the tyres, wetness and damage it had at the time taken out. Thin data (the
+//    first laps) is blended with how the car qualified.
+//  - TYRES: grip falls with each lap at the rate this car has been wearing them
+//    (soft/medium/hard/inter/wet); a stop fits a fresh set.
+//  - STOPS still to come: the AI's planned stops (one or two), worn-out tyres,
+//    the mandatory stop (made in time — the late-race safety net the AI has),
+//    your own planned stops, a stop already under way or called, drive-throughs,
+//    and tyre changes the forecast calls for. Each costs this circuit's pit-lane
+//    loss (lane length at the limiter vs the same stretch at race pace) plus the
+//    stop and any repair; cheaper under a safety car or VSC.
+//  - TRAFFIC: a faster car that catches a slower one sits ~0.7 s behind it
+//    until its advantage has built up enough to pass on this circuit (Monaco
+//    needs ~2.5 s a lap, Monza ~0.35 s).
+//  - THE FLAG: the winner is the first to complete the distance; everyone else
+//    finishes on their next crossing (lapped cars a lap or more down).
+// Disqualified for no stop ONLY if the car genuinely can't make one before its
+// flag (already past the pit entry on its final lap).
+const PROJ = {
+  KT: 0.45,         // lap time per unit of tyre grip lost (measured: ~0.45 x the lap per 1.0)
+  KW: 0.70,         // ...per unit of wet-weather grip lost (dry vs wet gauntlet laps)
+  KD: 0.20,         // ...per unit of aero lost to damage
+  FOLLOW: 0.9,      // s: how close a car stuck behind another runs
+  PIT_EXTRA: 5.0,   // s: box in/out, lane entry/exit, a cold out-lap
+  Q: 0.3,           // pace = this quantile of the car's clean stretches (traffic only ever slows a car)
+  PASS: 8,          // scale on PASS_NEED (validated: the AI passes far less than pace alone suggests)
+  LAPS: 8,          // laps of running looked back over
+  LAP1: 1.055,      // the opening lap's running (nose to tail, cold tyres) vs clean pace
+  PRIOR: 1.2,       // laps of clean running the car/driver rating is worth
+};
+const PASS_NEED = {         // s/lap of pace needed to get by
+  monaco: 2.5, singapore: 1.3, hungary: 1.1, netherlands: 1.0, madrid: 0.8, spain: 0.8,
+  japan: 0.8, abudhabi: 0.7, qatar: 0.7, mexico: 0.6, britain: 0.6, usa: 0.6, australia: 0.6,
+  miami: 0.5, austria: 0.45, brazil: 0.45, china: 0.45, canada: 0.45, azerbaijan: 0.4,
+  saudi: 0.4, vegas: 0.35, bahrain: 0.35, belgium: 0.35, italy: 0.35,
+};
+function projLeadLap() {
+  let m = 0;
+  for (const c of G.cars) if (!c.retired) m = Math.max(m, Math.min(G.raceLaps, c.phys.lap));
+  return m;
+}
+// every sim step, per car: which stretches of its running are NOT clean
+// (pit lane, safety car / VSC, failing — and a little after each), its tyre
+// stints, and when its damage last changed
+function projTrack(c) {
+  const p = c.phys, D = p.totalDist;
+  // (a lap after a stop: cold tyres; half a lap after a restart: still in a queue)
+  if (c.pitState || c.failing || (G.rc && G.rc.mode !== 'green')) c._pjDirty = D + (c.pitState ? G.track.length : 0.5 * G.track.length);
+  if (c._pjDirty != null && D < c._pjDirty) (c._pjB || (c._pjB = []))[Math.floor(D / 50)] = 1;
+  const st = c._pjSt || (c._pjSt = []), cur = st[st.length - 1];
+  if (!cur || cur.comp !== p.compound || p.tyreWearKm < cur.w1 - 0.3)
+    st.push({ d0: D, d1: D, w0: p.tyreWearKm, w1: p.tyreWearKm, comp: p.compound });
+  else { cur.d1 = D; cur.w1 = p.tyreWearKm; }
+  const dmg = Math.min(0.55, (p.dmgWing || 0) * 0.30 + (p.dmgFloor || 0) * 0.28) + (p.puncture ? 0.3 : 0);
+  if (Math.abs(dmg - (c._pjDmgRef || 0)) > 0.02) { c._pjDmgPrev = c._pjDmgRef || 0; c._pjDmgD = D; c._pjDmgRef = dmg; }
+  c._pjDmg = dmg;
+}
+// track wetness over the race, every 3 s
+function projWetLog() {
+  if (G._pjWT !== G.track) { G._pjWT = G.track; G._pjW = []; }
+  const W = G._pjW;
+  if (!W.length || G.simTime - W[W.length - 1][0] >= 3) W.push([G.simTime, TRACK_WETNESS]);
+}
+function projWetAt(time) {
+  const W = G._pjWT === G.track ? G._pjW : null;
+  if (!W || !W.length || time == null) return TRACK_WETNESS;
+  let lo = 0, hi = W.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (W[m][0] <= time) lo = m; else hi = m - 1; }
+  return W[lo][1];
+}
+// common lap profile: cumulative time round the lap at the AI's planned speeds
+function projRef() {
+  const t = G.track;
+  if (t._projRef) return t._projRef;
+  const src = G.cars.find(c => c.ai && c.ai._prof);
+  const prof = src ? src.ai._prof : null;
+  const n = t.n, cum = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) {
+    const ds = (i + 1 < n ? t.dist[i + 1] : t.length) - t.dist[i];
+    const v = prof ? Math.max(8, Math.min(95, prof[i])) : 55;
+    cum[i + 1] = cum[i] + ds / v;
+  }
+  if (prof) t._projRef = cum;
+  return cum;
+}
+// share of a lap's time between race distances d0 < d1 (may be > 1)
+function projFrac(d0, d1) {
+  const t = G.track, L = t.length, cum = projRef(), T = cum[t.n];
+  const at = d => {
+    const k = Math.floor(d / L), s = d - k * L;
+    let lo = 0, hi = t.n - 1;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (t.dist[m] <= s) lo = m; else hi = m - 1; }
+    const ds = (lo + 1 < t.n ? t.dist[lo + 1] : L) - t.dist[lo];
+    const f = ds > 0 ? Math.max(0, Math.min(1, (s - t.dist[lo]) / ds)) : 0;
+    return k * T + cum[lo] + f * (cum[lo + 1] - cum[lo]);
+  };
+  return (at(d1) - at(d0)) / T;
+}
+function projTyreAt(c, d) {
+  const st = c._pjSt;
+  if (!st || !st.length) return { comp: c.phys.compound, mul: c.phys.tyreMul || 1 };
+  let s = st[0];
+  for (const x of st) if (x.d0 <= d) s = x;
+  const f = s.d1 > s.d0 ? Math.max(0, Math.min(1, (d - s.d0) / (s.d1 - s.d0))) : 1;
+  const w = s.w0 + f * (s.w1 - s.w0), cw = COMPOUNDS[s.comp] || COMPOUNDS.medium;
+  return { comp: s.comp, mul: Math.max(0.90, cw.grip - cw.wearPerKm * w) };
+}
+// lap time multiplier for these conditions (1 = new softs, dry, no damage)
+function projCond(comp, mul, wet, dmg) {
+  return (1 + PROJ.KT * (1.02 - mul)) * (1 + PROJ.KW * (1 - Math.min(1, wetGrip(comp, wet)))) * (1 + PROJ.KD * (dmg || 0));
+}
+// a car's clean pace, normalised to new softs / dry / undamaged
+function projPace(c) {
+  const L = G.track.length, D = c.phys.totalDist, B = c._pjB || [];
+  if (!c._td) return { base: null, w: 0 };
+  const smp = [];
+  const take = (a, b) => {
+    if (b - a < 0.12 * L) return;
+    const ta = timeAtDist(c, a), tb = timeAtDist(c, b);
+    if (ta == null || tb == null || !(tb > ta)) return;
+    const f = projFrac(a, b);
+    if (!(f > 0.02)) return;
+    const mid = (a + b) / 2, ty = projTyreAt(c, mid);
+    const dmg = (c._pjDmgD != null && mid < c._pjDmgD) ? (c._pjDmgPrev || 0) : (c._pjDmg || 0);
+    const k = projCond(ty.comp, ty.mul, projWetAt(timeAtDist(c, mid)), dmg);
+    // the opening lap is run nose to tail: it counts, but for little; older
+    // running counts for less than recent
+    const ago = Math.max(0, (D - b) / L);
+    smp.push({ v: (tb - ta) / f / k / (a < L ? PROJ.LAP1 : 1), w: Math.min(1, (b - a) / L) * (a < L ? 0.35 : 1) * Math.pow(0.88, ago) });
+  };
+  const start = 0.35 * L;            // never the standing start
+  let hi = null, used = 0, lastD = null;
+  for (let d = Math.floor((D - 5) / 50) * 50; d >= start && used < PROJ.LAPS * L; d -= 50) {
+    lastD = d;
+    if (!B[Math.floor(d / 50)]) {
+      if (hi == null) hi = Math.min(D - 5, d + 50);
+      if (hi - d >= 0.5 * L) { take(d, hi); used += hi - d; hi = null; }
+    } else if (hi != null) { take(d + 50, hi); used += hi - (d + 50); hi = null; }
+  }
+  if (hi != null && lastD != null) take(Math.max(start, lastD), hi);
+  if (!smp.length) return { base: null, w: 0 };
+  // a low weighted quantile, not the mean: a lap stuck behind a slower car,
+  // a spin or a lock-up only ever make a car look SLOWER than it is
+  smp.sort((x, y) => x.v - y.v);
+  const W = smp.reduce((s, x) => s + x.w, 0);
+  let acc = 0, q = smp[0].v;
+  for (const x of smp) { acc += x.w; if (acc >= W * PROJ.Q) { q = x.v; break; } }
+  return { base: q, w: Math.min(W, 4) };
+}
+// wetness `x` laps into the race (x = the lap counter; same scenario model as
+// updateWeather/projectedWetness, keyed to the lap rather than to your car)
+function projWetAtLap(x) {
+  const w = G.weather, N = Math.max(1, G.raceLaps);
+  const prog = Math.max(0, Math.min(1, (x - 1) / N));
+  if (w.scenario === 'drying') return Math.min(w.wetness, Math.max(0.05, 0.72 * (1 - prog)));
+  if (w.scenario === 'incoming') {
+    const f = Math.max(0, Math.min(1, (prog - (w.arriveFrac - 0.15)) / 0.35));
+    return Math.max(w.wetness, w.peak * f);
+  }
+  return w.wetness;
+}
+// the tyre category a pit wall would switch to at the end of lap k (mirrors weatherPitCheck)
+function projWeatherWant(have, k) {
+  const w = G.weather;
+  let want = wantedCategory(have, projWetAtLap(k + 1.2));
+  if (want === 1 && have === 0 && wantedCategory(1, projWetAtLap(k + 3)) === 2) want = 2;
+  if (want === have) return have;
+  if (w.scenario === 'drying' && want > have) return have;
+  if (w.scenario === 'incoming' && want < have && projWetAtLap(k + 3) > projWetAtLap(k)) return have;
+  const later = wantedCategory(have, projWetAtLap(k + 2.5));
+  if (want > have ? later <= have : later >= have) return have;
+  return want;
+}
+// worn out with enough laps left that fresh tyres win back the stop (aiWearStopDue)
+function projWearDue(comp, mul, lapsLeft, owes, lapT) {
+  if (!/^(soft|medium|hard)$/.test(comp) || lapsLeft < 3) return false;
+  const cw = COMPOUNDS[comp];
+  if (1 - (cw.grip - mul) / 0.12 > 0.15) return false;
+  const nx = COMPOUNDS[aiCompoundFor(lapsLeft, owes ? comp : null)], lapKm = G.track.length / 1000;
+  let gain = 0;
+  for (let k = 0; k < lapsLeft; k++) gain += Math.max(0, Math.max(0.90, nx.grip - nx.wearPerKm * lapKm * (k + 0.5)) - mul) * 0.3 * lapT;
+  return gain > 24;
+}
+// time lost to a pit stop's lane run on this circuit at lap time `lapT`
+function projPitLoss(lapT) {
+  const g = pitLaneGeom(G.track);
+  return Math.max(10, g.total / PIT_LIMIT_V + PROJ.PIT_EXTRA - projFrac(g.entryStart, g.entryStart + g.total) * lapT);
+}
+// expected lap-time factor from the car and the driver (makeCar/aiPerf's own formulas)
+function projRelPace(c) {
+  const d = c.driver, cp = carPace(d, G.trackDef.id, TRACK_WETNESS);
+  const carF = 1 + 0.4 * (1 - carGripFor(cp));     // ~4.5% less grip = ~1.5-2% a lap
+  const s = d.player ? Math.max(0, Math.min(1.03, 1 - diffGapPct(G.difficulty) / 7.0)) : aiSkillLevel(d);
+  return carF * (1 + 0.07 * (1 - s));               // lap-time gap ~7% x (1 - level)
+}
+function projMedian(a) { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; }
+
+function projectRest() {
+  const t = G.track, L = t.length, N = G.raceLaps, now = G.simTime;
+  const pitsOpen = N > 20, g = pitLaneGeom(t), id = G.trackDef && G.trackDef.id;
+  const need = (PASS_NEED[id] || 0.6) * PROJ.PASS;
+  const run = G.cars.filter(c => !c.finished && !c.retired);
+  if (!run.length) return null;
+  // --- pace ---
+  const P = new Map(), known = [];
+  const rp0 = new Map(run.map(c => [c, projRelPace(c)])), rpMed0 = projMedian([...rp0.values()]) || 1;
+  for (const c of run) { const pp = projPace(c); P.set(c, pp); if (pp.base && pp.w >= 0.5) known.push(pp.base / (rp0.get(c) / rpMed0)); }
+  let fieldMed = projMedian(known);
+  if (fieldMed == null) {
+    // nobody has run clean yet (ended on lap 1): the field's speed since the start
+    const xs = [];
+    for (const c of run) {
+      const D = c.phys.totalDist, a = 0.2 * L, ta = timeAtDist(c, a), tb = timeAtDist(c, D - 5);
+      if (D > 0.45 * L && ta != null && tb != null && tb > ta) xs.push((tb - ta) / projFrac(a, D - 5) / (PROJ.LAP1 * 1.03) / projCond(c.phys.compound, c.phys.tyreMul || 1, TRACK_WETNESS, 0) / (rp0.get(c) / rpMed0));
+    }
+    fieldMed = projMedian(xs) || projRef()[t.n] * 1.05;
+  }
+  // the prior when data is thin: the car (team pace on this circuit) and the
+  // driver (the AI's level on this difficulty; you count as an average one)
+  const rp = new Map(run.map(c => [c, projRelPace(c)]));
+  const rpMed = projMedian([...rp.values()]) || 1;
+  const rel = c => rp.get(c) / rpMed;
+  const vscNow = G.rc && (G.rc.mode === 'vsc' || G.rc.mode === 'vscEnding');
+  const scNow = G.rc && /^(sc|scIn|restart|red|redGrid)$/.test(G.rc.mode);
+  const init = () => run.map(c => {
+    const p = c.phys, D = p.totalDist, pp = P.get(c), prior = fieldMed * rel(c);
+    const base = pp.base ? (pp.w * pp.base + PROJ.PRIOR * prior) / (pp.w + PROJ.PRIOR) : prior;
+    const st = c._pjSt && c._pjSt[c._pjSt.length - 1], km = st ? (st.d1 - st.d0) / 1000 : 0;
+    const player = !!c.driver.player;
+    const s = {
+      c, player, D, base, comp: p.compound, wear: p.tyreWearKm || 0,
+      rate: km > 1.5 ? Math.max(0.8, Math.min(2.5, (st.w1 - st.w0) / km)) : 1,
+      dmg: c._pjDmg || 0, wing: p.dmgWing || 0, floor: p.dmgFloor || 0,
+      pitted: !!c.pitted, pitted2: !!c.pitted2, usedWet: !!c.usedWet,
+      pitLap: c.pitLap, pitLap2: c.pitLap2, plan: (c.pitPlan || []).slice(),
+      nextComp: c.pitCompound || null, armed: null, dt: !!(c.driveThrough && !c.driveThroughServed && !c.pitState),
+      k0: Math.max(1, Math.floor(D / L) + 1), times: [], stopK: [], wetK: null, pr: {}, targets: [], inPit: null,
+    };
+    const lapD = ((D % L) + L) % L;
+    s.canFirst = lapD < g.entryStart - 40 || (c.pitArmed && lapD < g.entryStart);
+    if (c.pitArmed && !c.pitState && !c.driveThrough) s.armed = Math.max(s.k0, c.pitArmLap || p.lap);
+    if (c.pitState) {
+      const sl = pitS(t, p.lapDist), left = Math.max(0, g.total - sl);
+      let hold = 0;
+      if (c.pitState === 'entering' && !c.driveThrough) hold = (player ? 2.6 : 2.9) + (p.dmgWing > 0.15 ? 4.5 : 0) + (p.dmgFloor > 0.15 ? 3.5 : 0);
+      if (c.pitState === 'stopped') hold = Math.max(0, c.pitTimer || 0) + Math.max(0, c.penHold || 0);
+      let nx = null;
+      if (!c.driveThrough) {
+        nx = (c.pitPlan && c.pitPlan.length) ? c.pitPlan[0] : (c.pitCompound || p.compound);
+        if (player && c.boxCall) nx = c.boxCall;
+        if (!player) nx = compoundForConditions({ pitCompound: nx });
+      }
+      s.inPit = { comp: nx, rem: hold + Math.max(0, left / PIT_LIMIT_V - projFrac(D, D + left) * base * 1.02) };
+    }
+    // your planned stops: evenly through the race (as a strategist would place them)
+    if (player && s.plan.length) {
+      const tot = Math.max(s.plan.length, G.plannedStops || s.plan.length), done = tot - s.plan.length;
+      for (let i = 1; i <= s.plan.length; i++) s.targets.push(Math.round(N * (done + i) / (tot + 1)));
+    }
+    return s;
+  });
+  const sim = (mand) => {
+    const S = init();
+    const kMin = Math.min(...S.map(s => s.k0));
+    const headD = Math.max(...S.map(s => s.D)), kSC = Math.max(1, Math.floor(headD / L) + 1) + 1;
+    for (let k = kMin; k <= N; k++) {
+      const grp = S.filter(s => s.k0 <= k);
+      for (const s of grp) {
+        s.prevT = s.k0 < k ? s.times[k - 1] : timeAtDist(s.c, (k - 1) * L);
+        if (s.prevT == null) s.prevT = now - projFrac((k - 1) * L, s.D) * s.base;
+      }
+      grp.sort((a, b) => a.prevT - b.prevT);
+      for (const s of grp) {
+        const first = k === s.k0, a = first ? s.D : (k - 1) * L;
+        const frac = first ? projFrac(s.D, k * L) : 1;
+        const cw = COMPOUNDS[s.comp] || COMPOUNDS.medium, km = (k * L - a) / 1000;
+        const mulMid = Math.max(0.90, cw.grip - cw.wearPerKm * (s.wear + s.rate * km / 2));
+        const lap1 = s.base * projCond(s.comp, mulMid, projWetAtLap(k), s.dmg);
+        let cost = 0;
+        s.wear += s.rate * km; s.lapT = lap1;
+        if (first && (vscNow || scNow)) cost += (G.rc.timer || 0) * 0.3 + (scNow ? 0.4 * lap1 : 0);
+        // --- stop at the end of lap k? ---
+        let stop = null, cheap = 1;
+        const lapsLeft = N - k, owes = pitsOpen && !s.pitted && !s.usedWet;
+        if (first && s.inPit) { if (s.inPit.comp) stop = s.inPit.comp; cost += s.inPit.rem; }
+        else if (k > s.k0 || s.canFirst) {
+          const mulEnd = Math.max(0.90, cw.grip - cw.wearPerKm * s.wear);
+          const have = tyreCategory(s.comp), want = projWeatherWant(have, k);
+          if (s.dt) { cost += projPitLoss(lap1); s.dt = false; }
+          else if (want !== have) stop = want === 2 ? 'wet' : want === 1 ? 'inter' : aiCompoundFor(Math.max(1, lapsLeft), null);
+          else if (s.armed != null && k >= s.armed) stop = s.player ? (s.c.boxCall || s.plan[0] || s.nextComp || s.comp) : (s.nextComp || s.comp);
+          else if (s.player && s.targets.length && k >= s.targets[0] && lapsLeft >= 1) stop = s.plan[0] || aiCompoundFor(lapsLeft, owes ? s.comp : null);
+          else if (!s.player && pitsOpen && !s.pitted && s.pitLap && k >= s.pitLap) stop = s.nextComp || aiCompoundFor(Math.max(1, lapsLeft), s.comp);
+          else if (!s.player && pitsOpen && s.pitted && !s.pitted2 && s.pitLap2 && k >= s.pitLap2) { stop = s.nextComp || aiCompoundFor(Math.max(1, lapsLeft), null); s.pitted2 = true; }
+          else if (pitsOpen && projWearDue(s.comp, mulEnd, lapsLeft, owes, s.c.bestLap || lap1)) stop = aiCompoundFor(lapsLeft, owes ? s.comp : null);
+          else if (owes && k >= mand(s)) stop = (s.nextComp && s.nextComp !== s.comp && tyreCategory(s.nextComp) === 0) ? s.nextComp : aiCompoundFor(Math.max(1, lapsLeft), s.comp);
+          else if (first && (vscNow || scNow) && !s.player && pitsOpen && lapsLeft >= 3 && tyreCategory(s.comp) === 0) {
+            // the cheap stop under a safety car / VSC (rcPitCheck)
+            const life = 1 - (cw.grip - mulEnd) / 0.12, cur = Math.max(1, k - 1);
+            let wnt = 0;
+            if (owes && cur >= (s.pitLap || N) - 6) wnt = 0.85; else if (owes && cur >= N * 0.25) wnt = 0.45; else if (life < 0.5) wnt = 0.6;
+            const ag = typeof teamAggr === 'function' ? teamAggr(s.c.driver.team) : 0.5;
+            if (wnt * (0.7 + 0.6 * ag) >= 0.5) { stop = aiCompoundFor(lapsLeft, owes ? s.comp : null); if (s.pitted && s.pitLap2 && !s.pitted2) s.pitted2 = true; cheap = scNow ? 0.5 : 0.65; }
+          }
+          if (stop) {
+            // what suits the track as it goes out (compoundForConditions)
+            const cat = idealCategory(projWetAtLap(k + 1));
+            if (tyreCategory(stop) !== cat) stop = cat === 2 ? 'wet' : cat === 1 ? 'inter' : (tyreCategory(stop) === 0 ? stop : 'medium');
+            cost += cheap * (k >= N ? 0.55 : 1) * projPitLoss(lap1) + (s.player ? 2.6 : 2.9)
+                  + (s.wing > 0.15 ? 4.5 : 0) + (s.floor > 0.15 ? 3.5 : 0);
+          }
+        }
+        if (stop) {
+          s.nextComp = s.comp; s.comp = stop; s.wear = 0; s.pitted = true; s.stopK.push(k); s.armed = null;
+          if (tyreCategory(stop) > 0) { s.usedWet = true; if (s.wetK == null) s.wetK = k; }
+          if (s.player) { s.plan.shift(); s.targets.shift(); }
+          if (s.wing > 0.15) { s.dmg = Math.max(0, s.dmg - s.wing * 0.30); s.wing = 0; }
+          if (s.floor > 0.15) { s.dmg = Math.max(0, s.dmg - s.floor * 0.28 * 0.75); s.floor *= 0.25; }
+          if (s.dmg >= 0.3 && s.c.phys.puncture) s.dmg -= 0.3;
+        }
+        s.free = (first ? now : s.times[k - 1]) + lap1 * frac + cost;
+        s.inLane = !!stop || (first && !!s.inPit);
+      }
+      // --- on the road: stuck behind a slower car until there's pace to pass ---
+      let prev = null;
+      for (const s of grp) {
+        let T = s.free;
+        if (prev && !s.inLane && T < prev.T + PROJ.FOLLOW) {
+          const key = prev.c.driver.id, adv = Math.max(0, prev.lapT - s.lapT);
+          s.pr[key] = (s.pr[key] || 0) + adv / need;
+          if (s.pr[key] >= 1) { s.pr[key] = 0; T += 0.25; prev.T += 0.15; prev.times[k] = prev.T; }
+          else { T = prev.T + PROJ.FOLLOW; if (PROJ.DEBUG) (s.stuck || (s.stuck = [])).push(k + ':' + key); }
+        }
+        s.T = T; s.times[k] = T;
+        if (!s.inLane) prev = s;
+      }
+      // safety car out now: by the restart the lead-lap field has closed up
+      // nose to tail behind the leader
+      if (scNow && k === kSC) {
+        const lead = grp.filter(s => s.D > headD - L && !s.inLane).sort((a, b) => a.times[k] - b.times[k]);
+        for (let r = 1; r < lead.length; r++) {
+          const tgt = lead[0].times[k] + 0.8 * r;
+          if (lead[r].times[k] > tgt) lead[r].times[k] = tgt;
+        }
+      }
+    }
+    return S;
+  };
+  const finish = (S) => {
+    let TL = Infinity, winner = null;
+    for (const c of G.cars) if (c.finished && c.finishTime < TL) { TL = c.finishTime; winner = c; }
+    for (const s of S) if (s.times[N] < TL) { TL = s.times[N]; winner = s.c; }
+    for (const s of S) {
+      let kf = N;
+      for (let k = s.k0; k <= N; k++) if (s.times[k] >= TL - 1e-6) { kf = k; break; }
+      s.kf = kf; s.fin = s.times[kf];
+    }
+    return { TL, winner };
+  };
+  // pass 1 to see who's going to be lapped; pass 2 makes everyone's mandatory
+  // stop in time for THEIR flag (a car two laps down takes it two laps early)
+  const S1 = sim(() => N - 3), f1 = finish(S1);
+  const kfOf = new Map(S1.map(s => [s.c, s.kf]));
+  const S2 = sim(s => Math.min(N - 3, (kfOf.get(s.c) || N) - 1)), f2 = finish(S2);
+  const rows = S2.map(s => {
+    const stops = s.stopK.filter(k => k <= s.kf).length;
+    const usedWet = s.c.usedWet || (s.wetK != null && s.wetK <= s.kf);
+    const dsq = pitsOpen && !s.c.pitted && !usedWet && !stops;
+    return { c: s.c, fin: s.fin, laps: s.kf, stops, stopLaps: s.stopK.filter(k => k <= s.kf), usedWet, dsq, base: s.base,
+      dbg: PROJ.DEBUG ? { stuck: (s.stuck || []).join(' '), times: s.times.map(x => x == null ? null : +x.toFixed(1)), D: s.D } : null };
+  });
+  return { rows, TL: f2.TL, winner: f2.winner };
+}
+function projApply(pr) {
+  const L = G.track.length;
+  for (const r of pr.rows) {
+    const c = r.c;
+    c.finished = true; c.phys.finished = true; c.finishTime = r.fin;
+    c.lapsDone = Math.min(G.raceLaps, r.laps); c.finishDist = c.lapsDone * L;
+    if (r.stops > 0) c.pitted = true;
+    if (r.usedWet) c.usedWet = true;
+    c.projStops = r.stops;
+  }
+  if (!G.firstFinish || pr.TL < G.firstFinish) { G.firstFinish = pr.TL; if (pr.winner) G.winnerId = pr.winner.driver.id; }
 }
 (function initEndRaceNow() {
   const b = $('btn-endrace'); if (!b) return;
@@ -2589,7 +2977,11 @@ function endRace() {
          + (r === flCar ? ' · <span style="color:#a640ff">FL</span>' : ''),
     };
   });
+  // (BUILD 130) a result played out by the projection says so
+  const projLap = G.projFromLap || null;
+  G.projFromLap = null;
   const title = 'Race — ' + G.trackDef.gp
+    + (projLap ? ' · PROJECTED: race ended on lap ' + projLap : '')
     + (flCar ? ' · FASTEST LAP: ' + flCar.driver.id + ' ' + fmtTime(flCar.bestLap) : '')
     + (G.rivalRecap ? ' · ' + G.rivalRecap : '');
   G.rivalRecap = null;
@@ -2600,7 +2992,9 @@ function endRace() {
   } else {
     showResults(title, resRows, nextLabel);
     // prominent finish position headline for off-podium results
-    $('results-title').textContent = 'You finished P' + myPos + ' — Race Results';
+    $('results-title').textContent = projLap
+      ? 'Projected P' + myPos + ' (race ended on lap ' + projLap + ')'
+      : 'You finished P' + myPos + ' — Race Results';
   }
 }
 
@@ -4001,9 +4395,17 @@ function pitApproachTarget(c) {
   if (toEntry <= 0 || toEntry > PIT_APPROACH) return null;
   const t = G.track, k = c.phys.trackIdx;
   // straight from here to the entry? (no corner left to take on the way in)
-  let straight = true;
+  let straight = true, peakJ = 0, peakK = 0;
   const segM = t.length / t.n, steps = Math.ceil(toEntry / segM);
-  for (let j = 0; j <= steps; j += 2) if (Math.abs(t.curv[(k + j) % t.n]) > 0.006) { straight = false; break; }
+  for (let j = 0; j <= steps; j += 2) {
+    const kk = Math.abs(t.curv[(k + j) % t.n]);
+    if (kk > 0.006) straight = false;
+    if (kk > peakK) { peakK = kk; peakJ = j; }
+  }
+  // BUILD 130: the last corner's apex still ahead -> hold the racing line
+  // through it (moving across before the apex ran cars wide onto the grass
+  // at Albert Park's T14, whose exit is only ~100 m from the pit entry)
+  const apexAhead = !straight && peakJ * segM > 12;
   const wg = typeof wetGrip === 'function' ? wetGrip(c.phys.compound, TRACK_WETNESS) : 1;
   const dec = Math.max(8, 16 * (0.35 + 0.65 * wg));
   const road = pitEntryRoad(g, wg);
@@ -4012,7 +4414,17 @@ function pitApproachTarget(c) {
   // racing speed — a full move across a corner put cars in the wall in the wet)
   let lane = null, vCap = Math.sqrt(road.v0 * road.v0 + 2 * dec * toEntry);
   if (straight) lane = -(g.edgeOff - 0.6);
-  else if (toEntry < 160) { lane = -(g.edgeOff - 0.6) * 0.6; vCap = Math.min(vCap, c.phys.speed > 30 ? c.phys.speed * 0.995 : 1e9); }
+  else if (toEntry < 160 && !apexAhead) {
+    // ...and only as the corner opens out: still loaded up in it (here or in
+    // the next ~30 m) stay near the racing line, fading over to the pit side
+    // as the curvature eases (R 80 m -> 170 m)
+    let kNear = 0;
+    for (let j = 0; j * segM <= 30; j++) kNear = Math.max(kNear, Math.abs(t.curv[(k + j) % t.n]));
+    const f = Math.max(0, Math.min(1, (0.012 - kNear) / 0.006));
+    const rlk = t._raceLine ? t._raceLine[k] : 0, tgt = -(g.edgeOff - 0.6) * 0.6;
+    lane = rlk + (tgt - rlk) * f;
+    vCap = Math.min(vCap, c.phys.speed > 30 ? c.phys.speed * 0.995 : 1e9);
+  }
   return { lane, vCap };
 }
 // where the pit entry's white line leaves the track edge (metres into the
@@ -5265,41 +5677,13 @@ function checkRetirements() {
 // running car to the flag from the pace it has actually been setting, so the
 // classification is plausible rather than frozen at the moment you crashed.
 function simulateRemainder() {
-  const full = G.raceLaps * G.track.length;
-  const needsStop = G.raceLaps > 20;
-  const running = G.cars.filter(c => !c.finished && !c.retired);
-  if (!running.length) return;
-
-  // Hold the CURRENT running order and gaps to the flag rather than
-  // extrapolating pace. Extrapolation was doubly wrong: running each car to the
-  // full distance produced +3000s gaps, and projecting pace forward amplified
-  // the standing-start spread into a field that was mostly "lapped". The gaps
-  // the player can actually see at the moment of the crash are the honest
-  // basis for the result, so we simply carry them forward.
-  running.sort((a, b) => b.phys.totalDist - a.phys.totalDist);
-  const leader = running[0];
-  const L = G.track.length;
-  const raceSpeed = Math.max(30, leader.phys.totalDist / Math.max(1, G.simTime));
-  // leader's own projected finish time, so the numbers are on a sane scale
-  const winTime = G.simTime + Math.max(0, full - leader.phys.totalDist) / raceSpeed
-                + (needsStop && !leader.pitted ? 22 : 0);
-  running.forEach((c, i) => {
-    const distGap = leader.phys.totalDist - c.phys.totalDist;   // metres behind, now
-    if (distGap < L - 5) {
-      // same lap as the leader → a finisher, gap = that distance in seconds,
-      // with a touch of scatter so positions don't tie
-      c.finished = true;
-      c.finishTime = winTime + distGap / raceSpeed + Math.random() * 0.4;
-      if (needsStop && !c.pitted) {
-        c.pitted = true;
-        if (c.phys.compound === 'soft') c.pitCompound = 'hard';
-        else if (c.phys.compound === 'hard') c.pitCompound = 'soft';
-        else c.pitCompound = 'medium';
-      }
-    }
-    // a car genuinely a lap or more down at the crash keeps its distance and
-    // falls through to the results screen's "+N Laps" path unchanged.
-  });
+  // BUILD 130: you're out — the rest of the race is played out by the same
+  // lap-by-lap projection as "End race now" (it used to freeze the gaps and
+  // hand every car a phantom stop)
+  if (!G.cars.some(c => !c.finished && !c.retired)) return;
+  G.projFromLap = projLeadLap();
+  const pr = projectRest();
+  if (pr) projApply(pr);
 }
 
 // ---------- blue flags ----------
@@ -5616,7 +6000,10 @@ function stepSim(dt) {
     G.endTimer = setTimeout(endRace, 100);
   }
   resolveCollisions();
-  if (started && G.mode === 'race') for (const c of G.cars) if (!c.finished && !c.retired) recordTiming(c, G.track.length, G.simTime);
+  if (started && G.mode === 'race') {
+    for (const c of G.cars) if (!c.finished && !c.retired) { recordTiming(c, G.track.length, G.simTime); projTrack(c); }
+    projWetLog();
+  }
   // stewards: decay contact cooldowns, monitor track limits
   for (const c of G.cars) { if (c.contactCd > 0) c.contactCd -= dt; if (c.phys.dmgCd > 0) c.phys.dmgCd -= dt; }
   checkTrackLimits(dt);
@@ -5639,5 +6026,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 129';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 130';
 })();

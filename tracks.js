@@ -153,8 +153,8 @@ const TRACK_THEMES = {
 // zone whose start is past its end runs over the line (Interlagos, Suzuka).
 // Las Vegas and Madrid have no clean data and keep the longest straights.
 const TRACK_DRS_ZONES = {
-  abudhabi:    [[0.3644, 0.5032], [0.5749, 0.6884]],
-  australia:   [[0.1161, 0.1895], [0.4951, 0.6201], [0.6839, 0.7649], [0.9406, 0.0612]],
+  abudhabi:    [[0.3684, 0.5093], [0.5821, 0.7009]],
+  australia:   [[0.1188, 0.1922], [0.4972, 0.6215], [0.6836, 0.7644], [0.9413, 0.063]],
   austria:     [[0.1427, 0.2936], [0.3472, 0.4960], [0.9565, 0.0921]],
   azerbaijan:  [[0.1012, 0.1964], [0.8776, 0.0095]],
   bahrain:     [[0.1976, 0.2762], [0.5247, 0.6235], [0.9908, 0.1281]],
@@ -173,7 +173,7 @@ const TRACK_DRS_ZONES = {
   qatar:       [[0.9473, 0.0835]],
   saudi:       [[0.6074, 0.6874], [0.7799, 0.8868], [0.9466, 0.0611]],
   singapore:   [[0.1911, 0.3192], [0.6193, 0.6836], [0.7392, 0.8329], [0.9783, 0.0390]],
-  spain:       [[0.6748, 0.7442], [0.9965, 0.1589]],
+  spain:       [[0.6728, 0.7421], [0.9952, 0.1584]],
   usa:         [[0.5438, 0.6528], [0.9913, 0.0939]],
 };
 // characteristic elevation amplitude (m) — real circuits' vertical identity
