@@ -63,6 +63,14 @@ function puddleAt(track, lapDist, idx) {
 //  1. SURFACE — wet asphalt simply has less grip, no matter what you fit. Even
 //     on perfect wets a soaked track is ~30% down, so wet races are much slower.
 //  2. SUITABILITY — how well the compound matches the conditions.
+// BUILD 131: how fast tyres wear, per race. The wear rates are set so a set
+// lasts a handful of laps — right for a short race, but in a half or full
+// distance race it had every car on tyres at the grip floor (~4 s a lap off)
+// for most of the race, whatever it did. Each race sets this so a hard lasts
+// ~60% of the distance (a medium ~35%, a soft ~22%), as in a real Grand Prix;
+// short races keep the full rate (1).
+var TYRE_WEAR_SCALE = 1;
+function setTyreWearScale(s) { TYRE_WEAR_SCALE = Math.max(0.2, Math.min(1, s || 1)); }
 function wetGrip(compound, wetness) {
   const cw = (typeof COMPOUNDS !== 'undefined' && COMPOUNDS[compound]) || { wetOptimal:0 };
   const opt = cw.wetOptimal || 0;
@@ -220,8 +228,9 @@ class CarPhysics {
       var wearMul = hot > 0.3 ? 2.5 : 1;
     }
 
-    // tyre compound grip fades with wear (softs fastest, hards slowest)
-    this.tyreWearKm += Math.abs(this.speed) * dt / 1000 * (wearMul || 1);
+    // tyre compound grip fades with wear (softs fastest, hards slowest); the
+    // rate scales with the race distance (TYRE_WEAR_SCALE, BUILD 131)
+    this.tyreWearKm += Math.abs(this.speed) * dt / 1000 * (wearMul || 1) * TYRE_WEAR_SCALE;
     this.tyreMul = Math.max(0.90, cw.grip - cw.wearPerKm * this.tyreWearKm);
 
     // wet-weather grip: compound vs current track wetness (1.0 when dry+slick).

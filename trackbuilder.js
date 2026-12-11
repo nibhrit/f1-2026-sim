@@ -998,9 +998,42 @@ function buildTrackScene(track, scene, themeName) {
     color: kerbCols[1], map: kerbWear, roughnessMap: kerbRough,
     roughness: 1.0, metalness: 0.0, side: THREE.DoubleSide });
   const kerbAcc = { r: {v:[], uv:[], i:[]}, w: {v:[], uv:[], i:[]} };
-  let i = 0;
   const cornerCenters = [];
   const corners = [];
+  // which samples already carry a kerb, per side (+1 / -1), so kerbs that
+  // meet (an exit kerb running into the next corner's apex kerb) don't double up
+  const kerbOcc = { '1': new Uint8Array(N), '-1': new Uint8Array(N) };
+  const kerbPit = (k, lat) => {
+    if (typeof inPitComplex !== 'function') return false;
+    try { return inPitComplex(track, k, lat); } catch (e) { return false; }
+  };
+  // one run of sawtooth blocks from sample s0 to s1 on `side` (+1 / -1),
+  // `w` metres wide, raised `hi` / `lo` on alternate blocks
+  const addKerb = (s0, s1, side, w, hi, lo, pitCheck) => {
+    const step = 4;
+    for (let s = s0; s < s1; s += step) {
+      const k = ((s % N) + N) % N, k2 = ((Math.min(s + step, s1) % N) + N) % N;
+      if (kerbOcc[side][k]) continue;
+      if (pitCheck && (kerbPit(k, side * (hw + w)) || kerbPit(k2, side * (hw + w)))) continue;
+      for (let q = s; q < Math.min(s + step, s1); q++) kerbOcc[side][((q % N) + N) % N] = 1;
+      const even = Math.floor((s - s0) / step) % 2 === 0;
+      const acc = even ? kerbAcc.r : kerbAcc.w;
+      const o1 = side*hw, o2 = side*(hw+w);
+      const lift = even ? hi : lo; // sawtooth
+      const b = acc.v.length / 3;
+      acc.v.push(
+        track.px[k]+track.nx[k]*o1, H(k,o1)+lift, track.pz[k]+track.nz[k]*o1,
+        track.px[k]+track.nx[k]*o2, H(k,o2)+0.05, track.pz[k]+track.nz[k]*o2,
+        track.px[k2]+track.nx[k2]*o1, H(k2,o1)+lift, track.pz[k2]+track.nz[k2]*o1,
+        track.px[k2]+track.nx[k2]*o2, H(k2,o2)+0.05, track.pz[k2]+track.nz[k2]*o2
+      );
+      // u runs across the kerb (0 = track edge, where the rubber is),
+      // v runs along it, one texture tile per block
+      acc.uv.push(0,0, 1,0, 0,1, 1,1);
+      acc.i.push(b, b+1, b+2, b+1, b+3, b+2);
+    }
+  };
+  let i = 0;
   while (i < N) {
     if (Math.abs(track.curv[i]) > kerbThresh) {
       let j = i;
@@ -1008,31 +1041,33 @@ function buildTrackScene(track, scene, themeName) {
       const side = track.curv[i] > 0 ? 1 : -1;
       const segLen = j - i;
       if (segLen > 6) {
-        corners.push({ start: i, end: j, side });
+        // the apex: where the corner is tightest
+        let apex = i, kMax = 0;
+        for (let s = i; s < j; s++) { const kk = Math.abs(track.curv[s % N]); if (kk > kMax) { kMax = kk; apex = s; } }
+        corners.push({ start: i, end: j, side, apex, kMax });
         cornerCenters.push(Math.floor((i+j)/2) % N);
-        const step = 4;
-        for (let s=i; s<j; s+=step) {
-          const k = s % N;
-          const even = Math.floor(s/step)%2===0;
-          const acc = even ? kerbAcc.r : kerbAcc.w;
-          const o1 = side*hw, o2 = side*(hw+1.4);
-          const k2 = Math.min(s+step, j) % N;
-          const lift = even ? 0.12 : 0.08; // sawtooth
-          const b = acc.v.length / 3;
-          acc.v.push(
-            track.px[k]+track.nx[k]*o1, H(k,o1)+lift, track.pz[k]+track.nz[k]*o1,
-            track.px[k]+track.nx[k]*o2, H(k,o2)+0.05, track.pz[k]+track.nz[k]*o2,
-            track.px[k2]+track.nx[k2]*o1, H(k2,o1)+lift, track.pz[k2]+track.nz[k2]*o1,
-            track.px[k2]+track.nx[k2]*o2, H(k2,o2)+0.05, track.pz[k2]+track.nz[k2]*o2
-          );
-          // u runs across the kerb (0 = track edge, where the rubber is),
-          // v runs along it, one texture tile per block
-          acc.uv.push(0,0, 1,0, 0,1, 1,1);
-          acc.i.push(b, b+1, b+2, b+1, b+3, b+2);
-        }
+        addKerb(i, j, side, 1.4, 0.12, 0.08, false);          // the apex kerb, on the inside
       }
       i = j + 1;
     } else i++;
+  }
+  // BUILD 131: kerbs on the OUTSIDE too. Every corner gets an exit kerb from
+  // the apex to past the exit, where the car runs out wide on the way out;
+  // tighter corners (R < ~70 m) also get one where you turn in. Kerbs only
+  // ever went on the inside, so turning in you saw one, and the outside of the
+  // exit — which the physics has always treated as kerb (onKerb, 1.6 m past
+  // the white line, either side) — was painted as grass. A touch flatter and
+  // narrower than the apex kerb, the way exit kerbs are, and clear of the pit
+  // lane's entry and exit roads.
+  const segM = track.length / N;
+  for (const c of corners) {
+    const out = -c.side, len = c.end - c.start;
+    const ext = Math.round(Math.min(45, Math.max(12, len * segM * 0.6)) / segM);
+    addKerb(c.apex, c.end + ext, out, 1.15, 0.09, 0.06, true);
+    if (c.kMax > 0.014) {
+      const back = Math.round(Math.min(30, Math.max(10, len * segM * 0.35)) / segM);
+      addKerb(c.start - back, c.start + Math.round(len * 0.3), out, 1.15, 0.09, 0.06, true);
+    }
   }
   [[kerbAcc.r, kerbMatR], [kerbAcc.w, kerbMatW]].forEach(([acc, mat]) => {
     if (!acc.i.length) return;
