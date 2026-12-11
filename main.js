@@ -407,7 +407,7 @@ const $ = id => document.getElementById(id);
 const screens = {
   main: $('screen-main'), track: $('screen-track'), raceopts: $('screen-raceopts'), team: $('screen-team'),
   opponent: $('screen-opponent'), results: $('screen-results'), pause: $('screen-pause'),
-  standings: $('screen-standings'),
+  standings: $('screen-standings'), seasons: $('screen-seasons'),
 };
 const hud = $('hud');
 const banner = $('msg-banner');
@@ -691,7 +691,7 @@ document.querySelectorAll('#screen-main .btn[data-mode]').forEach(b => {
     G.weekend = (m === 'gp');
     G.mode = G.weekend ? 'practice' : m;
     const label = G.weekend ? 'GRAND PRIX WEEKEND' : m.toUpperCase();
-    $('track-mode-label').textContent = label + ' — 2026 SEASON — 24 ROUNDS';
+    $('track-mode-label').textContent = label + ' — 2026 SEASON — 24 ROUNDS · AI ' + diffText(racePrefs.difficulty).toUpperCase();
     refreshRecordLabels();
     showScreen('track');
   });
@@ -798,11 +798,28 @@ function diffText(d) { return diffTier(d) + ' · ' + Math.round((d - 0.95) / (1.
 // the settings every new session uses (a resumed race keeps its own)
 function applyRacePrefs() { G.difficulty = racePrefs.difficulty; G.raceDist = racePrefs.raceDist; G.incidents = racePrefs.incidents; }
 function syncDiffUI() {
-  [['diff-slider', 'diff-label'], ['st-diff', 'st-diff-label']].forEach(([sid, lid]) => {
+  [['diff-slider', 'diff-label'], ['st-diff', 'st-diff-label'], ['pause-diff', 'pause-diff-label']].forEach(([sid, lid]) => {
     const sl = document.getElementById(sid), lb = document.getElementById(lid);
     if (sl) sl.value = racePrefs.difficulty;
     if (lb) lb.textContent = diffText(racePrefs.difficulty);
   });
+  syncPauseAiNote();
+}
+// BUILD 132: which AI level is running, always in view. One setting drives
+// every mode (practice traffic, qualifying, races, weekends, seasons); it's
+// read when a session starts, so a change mid-session (pause menu) waits for
+// the next session — or Restart Session — and a resumed race keeps its own.
+function inSession() { return G.state !== 'menu' && !!G.track && !!G.player; }
+function syncPauseAiNote() {
+  const el = document.getElementById('pause-ai-note');
+  if (!el) return;
+  const now = G.difficulty, want = racePrefs.difficulty;
+  el.innerHTML = 'This session: <b>' + diffText(now) + '</b>'
+    + (Math.abs(now - want) > 1e-6 ? ' · new level <b>' + diffText(want) + '</b> from the next session — or Restart Session to use it now' : '');
+}
+function updateAiChip() {
+  const el = document.getElementById('ai-chip');
+  if (el) el.textContent = 'AI ' + diffText(G.difficulty).toUpperCase();
 }
 function setRaceDist(d) { racePrefs.raceDist = d; G.raceDist = d; saveRacePrefs(); syncDistButtons(); }
 // BUILD 111: incidents (mechanical failures, VSC, safety car, red flags)
@@ -812,10 +829,12 @@ function syncIncButtons() {
     x.classList.toggle('selected', x.dataset.inc === racePrefs.incidents));
 }
 (function initRacePrefs() {
-  ['diff-slider', 'st-diff'].forEach(id => {
+  ['diff-slider', 'st-diff', 'pause-diff'].forEach(id => {
     const sl = document.getElementById(id); if (!sl) return;
     sl.addEventListener('input', () => {
-      racePrefs.difficulty = parseFloat(sl.value); G.difficulty = racePrefs.difficulty;
+      racePrefs.difficulty = parseFloat(sl.value);
+      // (a session that's running keeps the level it started with)
+      if (!inSession()) G.difficulty = racePrefs.difficulty;
       saveRacePrefs(); syncDiffUI();
     });
   });
@@ -1011,6 +1030,7 @@ function togglePause() {
     // a race in progress: offer to stop and take the result as it stands
     const showEndRace = G.mode === 'race' && G.raceStarted && G.player && !G.player.finished && !G.player.retired;
     $('btn-endrace').classList.toggle('hidden', !showEndRace);
+    syncDiffUI();
     showScreen('pause');
   } else if (G.state === 'paused') {
     G.state = 'driving';
@@ -1568,6 +1588,7 @@ const QUALI_TIME = 300; // qualifying session length in seconds (F1-style clock)
 function startSession() {
   teardownSession();
   applyRacePrefs();   // the saved settings — restoreRace() overrides for a resumed race
+  G.champNews = null;
   showScreen(null);
   hud.classList.add('active');
   banner.style.display = 'none';
@@ -2079,6 +2100,16 @@ $('tp-confirm').addEventListener('click', () => {
   G.plannedStops = G.mode === 'race' ? tpStops : 0;
   if (G.mode === 'race') {
     G.countdown = { phase: 0, t: 1.2 };
+    // (BUILD 132) the title can be settled today
+    if (G.seasonActive && G.seasonData) {
+      const pv = clinchPreview(G.seasonData);
+      if (pv.length) {
+        showBanner(pv[0].text.toUpperCase(), 3.2, '#e8b64c');
+        const mine = pv.find(l => l.me);
+        if (mine && AUDIO.radioLine) AUDIO.radioLine(mine.kind === 'decider' ? 'title_decider' : 'can_clinch',
+          mine.kind === 'decider' ? 'Final race, title decider. Everything on the line.' : 'You can win the title this weekend. Keep it clean.');
+      }
+    }
   } else {
     G.raceStarted = true;
     showBanner('QUALIFYING — ' + Math.floor(QUALI_TIME/60) + ' MINUTES ON THE CLOCK', 3);
@@ -2346,6 +2377,7 @@ function endQualify() {
   rows.push({ id:meD.id, name:meD.name, team:meD.team, time:p.bestLap || 9999,
               tyre:p.bestLapTyre || p.phys.compound, me:true });
   rows.sort((a,b)=>a.time-b.time);
+  if (G.seasonActive && G.seasonData) G.seasonData.quali = qualiRecord(rows);   // (BUILD 132) kept for Past Seasons
   if (G.weekend) {
     // this order becomes the race grid
     G.gpGrid = rows.map(r => r.id);
@@ -2375,8 +2407,9 @@ function skipQualify() {
   const est = projMedian(rows.filter(r => r.time > 0 && r.time < 9999).map(r => r.time * relMe / projRelPace({ driver: r.driver })));
   let slot = rows.length;
   if (est) { slot = rows.findIndex(r => r.time > est); if (slot < 0) slot = rows.length; }
-  rows.splice(slot, 0, { id:meD.id, name:meD.name, team:meD.team, time:est, me:true });
+  rows.splice(slot, 0, { id:meD.id, name:meD.name, team:meD.team, time:est, me:true, est:true });
   G.gpGrid = rows.map(r => r.id);
+  if (G.seasonActive && G.seasonData) G.seasonData.quali = qualiRecord(rows);   // (BUILD 132)
   if (G.seasonActive) saveSeasonProgress('race');  // grid banked
   const myPos = slot + 1;
   showBanner('QUALIFYING SKIPPED — P' + myPos, 2.5, '#ffd12e');
@@ -2975,6 +3008,22 @@ function endRace() {
       }
     });
     // (BUILD 124: no fastest-lap point — F1 dropped it from 2025)
+    // (BUILD 132) the whole weekend kept for Past Seasons
+    if (!G.seasonData.rounds) G.seasonData.rounds = [];
+    G.seasonData.rounds.push({
+      round: G.seasonData.round + 1, trackId: G.trackDef.id, gp: G.trackDef.gp, laps: G.raceLaps,
+      proj: G.projFromLap || null, fl: flCar ? { id: flCar.driver.id, time: +flCar.bestLap.toFixed(3) } : null,
+      quali: G.seasonData.quali || null,
+      race: rows.map((r, i) => {
+        const k = r._cls;
+        const o = { p: i + 1, id: r.driver.id, st: k.status, laps: k.laps, txt: (i === 0 && k.status === 'run' ? fmtTime(k.corrected) : k.text) };
+        if (r.stewPen) o.pen = r.stewPen;
+        if (i < SEASON_POINTS.length) o.pts = SEASON_POINTS[i];
+        if (r.driver.player) o.me = 1;
+        return o;
+      }),
+    });
+    G.seasonData.quali = null;
     G.seasonData.history.push({
       round: G.seasonData.round + 1,
       trackId: G.trackDef.id,
@@ -2994,7 +3043,15 @@ function endRace() {
     G.seasonData.round++;
     G.seasonData.session = null;   // weekend done — next entry lands on standings
     G.seasonData.grid = null;
+    G.champNews = checkClinch(G.seasonData);   // (BUILD 132) a title decided today?
+    if (G.champNews.length && AUDIO.radioLine) {
+      const me = G.player.driver, dn = G.champNews.find(n => n.kind === 'driver'), tn = G.champNews.find(n => n.kind === 'team');
+      if (dn && dn.id === me.id) AUDIO.radioLine('champion', "That's it! You are the world champion!");
+      else if (tn && tn.key === me.team) AUDIO.radioLine('champion_team', "And that's the constructors' title for the team. Champions!");
+      else if (dn && titleState(G.seasonData).d2.id === me.id) AUDIO.radioLine('title_rival', "That's the title gone to your rival, I'm afraid.");
+    }
     saveSeason();
+    if (G.seasonData.round >= TRACKS.length) archiveSeason(G.seasonData);   // season over: into the archive
     clearRaceSnapshot();
     nextLabel = 'Standings';
   }
@@ -3148,6 +3205,7 @@ function showResults(title, rows, nextLabel) {
   $('results-title').textContent = title.split(' — ')[0] + ' Results';
   $('results-sub').textContent = title.split(' — ')[1] || '';
   { const pc = $('results-pace'); if (pc) pc.textContent = paceCheckText(); }
+  renderChampNews();
   const tbl = $('results-table');
   tbl.innerHTML = '';
   rows.forEach(r => {
@@ -3168,6 +3226,29 @@ function showResults(title, rows, nextLabel) {
     nextBtn.classList.add('hidden');
   }
   showScreen('results');
+}
+
+// (BUILD 132) a title decided in this race: the moment, on the results screen
+function champLines(news, sd) {
+  const me = playerDriver(), out = [];
+  for (const n of news || []) {
+    const togo = n.left > 0 ? 'with ' + n.left + (n.left === 1 ? ' race' : ' races') + ' to go' : 'at the final round';
+    if (n.kind === 'driver') {
+      const d = DRIVERS.find(x => x.id === n.id), mine = n.id === me.id;
+      out.push({ big: '\u{1F451} ' + (mine ? 'You are the World Champion' : (d ? d.name : n.id) + ' — World Champion'),
+        small: (sd ? seasonTitle(sd) + ' · ' : '') + 'Drivers\' title clinched ' + togo, mine });
+    } else {
+      const mine = n.key === me.team;
+      out.push({ big: '\u{1F451} ' + TEAMS[n.key].name + ' — Constructors\' Champions', small: (mine ? 'Your team · ' : '') + 'clinched ' + togo, mine });
+    }
+  }
+  return out;
+}
+function renderChampNews() {
+  const el = $('results-champ'); if (!el) return;
+  const lines = G.mode === 'race' && G.seasonActive !== undefined ? champLines(G.champNews, G.seasonData) : [];
+  el.classList.toggle('hidden', !lines.length);
+  el.innerHTML = lines.map(l => '<div class="rc-big">' + l.big + '</div><div class="rc-small">' + l.small + '</div>').join('');
 }
 
 // advance the Grand Prix weekend: practice → qualify → race
@@ -3202,10 +3283,11 @@ function rebuildTeamPoints(points) {
   });
   return tp;
 }
-// normalize a loaded save: old saves lack teamPoints/history
+// normalize a loaded save: old saves lack teamPoints/history (and, before
+// BUILD 132, a season number and the per-round results)
 function normalizeSeason(saved) {
   const points = saved.points || {};
-  return {
+  const sd = Object.assign({}, saved, {
     round: saved.round,
     points,
     teamPoints: saved.teamPoints || rebuildTeamPoints(points),
@@ -3213,9 +3295,134 @@ function normalizeSeason(saved) {
     playerId: saved.playerId || null,
     session: saved.session || null,
     grid: saved.grid || null,
-  };
+    rounds: saved.rounds || [],
+    quali: saved.quali || null,
+  });
+  if (!sd.num) { sd.num = nextSeasonNum(); try { localStorage.setItem('f1sim_season', JSON.stringify(sd)); } catch (e) {} }
+  return sd;
 }
-function freshSeason() { return { round: 0, points: {}, teamPoints: {}, history: [], session: null, grid: null, playerId: playerDriver().id }; }
+function freshSeason() {
+  return { num: nextSeasonNum(), name: null, started: Date.now(), round: 0, points: {}, teamPoints: {}, history: [],
+           rounds: [], quali: null, session: null, grid: null, playerId: playerDriver().id };
+}
+
+// ---------- past seasons (BUILD 132) ----------
+// Every season gets a number (1, 2, 3 ... — and a name if you give it one).
+// Each round keeps its full qualifying order and race classification. A season
+// is archived when it's finished, or when a new one is started over it (kept
+// as unfinished). Stored on this device (localStorage), ~100 KB a season.
+const SEASON_ARCHIVE_KEY = 'outlap_seasons', SEASON_SEQ_KEY = 'outlap_season_seq';
+function loadArchive() {
+  try { const a = JSON.parse(localStorage.getItem(SEASON_ARCHIVE_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+}
+function saveArchive(a) {
+  try { localStorage.setItem(SEASON_ARCHIVE_KEY, JSON.stringify(a)); return true; }
+  catch (e) { console.warn('[seasons] could not save the archive', e); return false; }
+}
+// the next season's number: one more than any season seen on this device
+function nextSeasonNum() {
+  let n = 0;
+  try { n = parseInt(localStorage.getItem(SEASON_SEQ_KEY) || '0', 10) || 0; } catch (e) {}
+  loadArchive().forEach(x => { if (x.num > n) n = x.num; });
+  try { const cur = JSON.parse(localStorage.getItem('f1sim_season') || 'null'); if (cur && cur.num > n) n = cur.num; } catch (e) {}
+  n += 1;
+  try { localStorage.setItem(SEASON_SEQ_KEY, String(n)); } catch (e) {}
+  return n;
+}
+function seasonTitle(sd) { return 'Season ' + sd.num + (sd.name ? ' — ' + sd.name : ''); }
+// final (or current) championship order
+function seasonOrders(sd) {
+  const pts = sd.points || {}, tp = sd.teamPoints || {};
+  const drivers = Object.keys(pts).concat(DRIVERS.map(d => d.id)).filter((v, i, a) => a.indexOf(v) === i)
+    .sort((a, b) => (pts[b] || 0) - (pts[a] || 0)).map(id => ({ id, pts: pts[id] || 0 }));
+  const teams = Object.keys(TEAMS).sort((a, b) => (tp[b] || 0) - (tp[a] || 0)).map(k => ({ key: k, pts: tp[k] || 0 }));
+  return { drivers, teams };
+}
+// ---------- championship clinch (BUILD 132) ----------
+// A title is won the moment nobody can catch the leader with the races left:
+// 25 a race for a driver (no fastest-lap point since 2025), 43 for a team
+// (25 + 18). Level on points at the end: more wins takes it.
+const MAX_DRV_PTS = 25, MAX_TEAM_PTS = 43;
+function seasonWins(sd, id, team) {
+  let n = 0;
+  (sd.history || []).forEach(h => { const d = DRIVERS.find(x => x.id === h.winnerId); if (id ? h.winnerId === id : (d && d.team === team)) n++; });
+  return n;
+}
+function titleState(sd) {
+  const left = Math.max(0, TRACKS.length - sd.round), o = seasonOrders(sd);
+  let [d1, d2] = o.drivers, [t1, t2] = o.teams;
+  if (left === 0 && d1.pts === d2.pts && seasonWins(sd, d2.id) > seasonWins(sd, d1.id)) [d1, d2] = [d2, d1];
+  if (left === 0 && t1.pts === t2.pts && seasonWins(sd, null, t2.key) > seasonWins(sd, null, t1.key)) [t1, t2] = [t2, t1];
+  return { left, d1, d2, t1, t2, dGap: d1.pts - d2.pts, tGap: t1.pts - t2.pts,
+    dDone: left === 0 ? d1.pts > 0 : d1.pts - d2.pts > MAX_DRV_PTS * left,
+    tDone: left === 0 ? t1.pts > 0 : t1.pts - t2.pts > MAX_TEAM_PTS * left };
+}
+// after a round: record (and return) any title decided by it
+function checkClinch(sd) {
+  sd.clinch = sd.clinch || {};
+  const st = titleState(sd), out = [];
+  if (!sd.clinch.driver && st.dDone) { sd.clinch.driver = { id: st.d1.id, round: sd.round, left: st.left }; out.push({ kind: 'driver', id: st.d1.id, left: st.left }); }
+  if (!sd.clinch.team && st.tDone) { sd.clinch.team = { key: st.t1.key, round: sd.round, left: st.left }; out.push({ kind: 'team', key: st.t1.key, left: st.left }); }
+  return out;
+}
+// before the next round: who can settle it there, and is it a decider?
+function clinchPreview(sd) {
+  const st = titleState(sd), lines = [], gp = TRACKS[sd.round] ? TRACKS[sd.round].gp : '';
+  if (st.left <= 0) return lines;
+  const nm = id => { const d = DRIVERS.find(x => x.id === id); return d ? d.name : id; };
+  const cl = sd.clinch || {};
+  if (!cl.driver && st.d1.pts > 0) {
+    if (st.left === 1) lines.push({ kind: 'decider', text: 'TITLE DECIDER at the ' + gp + ' — ' + nm(st.d1.id) + ' leads ' + nm(st.d2.id) + ' by ' + st.dGap + (st.dGap === 1 ? ' point' : ' points'), me: [st.d1.id, st.d2.id].includes(playerDriver().id) });
+    else if (st.dGap + MAX_DRV_PTS > MAX_DRV_PTS * (st.left - 1)) {
+      const need = MAX_DRV_PTS * (st.left - 1) - st.dGap + 1;
+      lines.push({ kind: 'can', text: nm(st.d1.id) + ' can clinch the title at the ' + gp + ' — ' + (need > 0
+        ? 'by outscoring ' + nm(st.d2.id) + ' by ' + need + '+ ' + (need === 1 ? 'point' : 'points')
+        : 'unless ' + nm(st.d2.id) + ' outscores them by more than ' + (-need) + (need === -1 ? ' point' : ' points')), me: st.d1.id === playerDriver().id });
+    }
+  }
+  if (!cl.team && st.t1.pts > 0 && st.left > 1 && st.tGap + MAX_TEAM_PTS > MAX_TEAM_PTS * (st.left - 1)) {
+    const need = MAX_TEAM_PTS * (st.left - 1) - st.tGap + 1;
+    lines.push({ kind: 'canTeam', text: TEAMS[st.t1.key].name + ' can clinch the constructors\' title at the ' + gp + ' — ' + (need > 0
+      ? 'by outscoring ' + TEAMS[st.t2.key].name + ' by ' + need + '+'
+      : 'unless ' + TEAMS[st.t2.key].name + ' outscore them by more than ' + (-need)), me: st.t1.key === playerDriver().team });
+  }
+  return lines;
+}
+
+// put a season (finished or not) into the archive, replacing any older copy
+function archiveSeason(sd) {
+  if (!sd || !sd.num || !(sd.round > 0)) return;
+  const a = loadArchive().filter(x => x.num !== sd.num);
+  const me = DRIVERS.find(d => d.id === sd.playerId);
+  a.push({
+    num: sd.num, name: sd.name || null, started: sd.started || null, ended: Date.now(),
+    done: sd.round >= TRACKS.length, roundsDone: sd.round, total: TRACKS.length,
+    playerId: sd.playerId || null, playerName: me ? me.name : sd.playerId, playerTeam: me ? me.team : null,
+    points: sd.points, teamPoints: sd.teamPoints, history: sd.history || [], rounds: sd.rounds || [],
+    clinch: sd.clinch || null,
+  });
+  a.sort((x, y) => x.num - y.num);
+  if (!saveArchive(a)) {
+    // out of room: keep the results, drop the qualifying detail of the oldest seasons
+    for (const x of a) { if (x.rounds) x.rounds.forEach(r => { r.quali = null; }); if (saveArchive(a)) break; }
+  }
+}
+// the saved season about to be replaced by a new one goes to the archive first
+function archiveSavedSeason() {
+  const saved = loadSeason();
+  if (saved && typeof saved.round === 'number' && saved.round > 0) archiveSeason(normalizeSeason(saved));
+}
+// qualifying rows as kept for a round
+// (kept compact: names and teams come from the driver list; flags only when set)
+function qualiRecord(rows) {
+  return rows.map((r, i) => {
+    const o = { p: i + 1, id: r.id, time: (r.time > 0 && r.time < 9999) ? +r.time.toFixed(3) : null };
+    if (r.tyre) o.tyre = r.tyre;
+    if (r.me) o.me = 1;
+    if (r.est) o.est = 1;
+    return o;
+  });
+}
 
 // Put a restored car back into the pit machine if it was saved in the pit
 // lane. Snapshots from before BUILD 102 carry no pit state, so a car found
@@ -3470,6 +3677,8 @@ function openSeason() {
       showStandings();   // between rounds
     }
   } else {
+    archiveSavedSeason();
+    clearSeason();
     G.seasonData = freshSeason();
     startSeasonRound();
   }
@@ -3485,6 +3694,7 @@ function startSeasonRound() {
   clearRaceSnapshot();   // new weekend — any old race snapshot is stale
   saveSeasonProgress('practice');
   startSession();
+  if (G.seasonData.round === 0) showBanner(seasonTitle(G.seasonData).toUpperCase() + ' — ROUND 1', 2.6, '#ffd12e');
 }
 let standingsView = 'drivers'; // drivers | teams | calendar
 function swatchHtml(hex) {
@@ -3503,9 +3713,10 @@ function renderStandingsTable() {
     order.forEach((key,i) => {
       const div = document.createElement('div');
       div.className = 'res-row' + (key === playerDriver().team ? ' me' : '');
+      const crownT = sd.clinch && sd.clinch.team && sd.clinch.team.key === key ? ' \u{1F451}' : '';
       div.innerHTML = '<span class="r-pos">'+(i+1)+'</span>'
         + teamSwatch(key)
-        + '<span class="r-name">'+TEAMS[key].name+'</span><span class="r-time">'+(tp[key]||0)+' pts</span>';
+        + '<span class="r-name">'+TEAMS[key].name+crownT+'</span><span class="r-time">'+(tp[key]||0)+' pts</span>';
       tbl.appendChild(div);
     });
   } else if (standingsView === 'calendar') {
@@ -3536,9 +3747,10 @@ function renderStandingsTable() {
     order.forEach((d,i) => {
       const div = document.createElement('div');
       div.className = 'res-row' + (d.player ? ' me' : '');
+      const crownD = sd.clinch && sd.clinch.driver && sd.clinch.driver.id === d.id ? ' \u{1F451}' : '';
       div.innerHTML = '<span class="r-pos">'+(i+1)+'</span>'
         + teamSwatch(d.team)
-        + '<span class="r-name">'+d.name+'</span><span class="r-time">'+(sd.points[d.id]||0)+' pts</span>';
+        + '<span class="r-name">'+d.name+crownD+'</span><span class="r-time">'+(sd.points[d.id]||0)+' pts</span>';
       tbl.appendChild(div);
     });
   }
@@ -3559,9 +3771,18 @@ function showStandings() {
   if (!sd.history) sd.history = [];
   const done = sd.round >= TRACKS.length || !TRACKS[sd.round];
   const order = DRIVERS.slice().sort((a,b) => (sd.points[b.id]||0) - (sd.points[a.id]||0));
-  $('standings-sub').textContent = done
+  $('standings-sub').textContent = seasonTitle(sd) + ' · ' + (done
     ? 'SEASON COMPLETE — Champion: ' + order[0].name
-    : 'After Round ' + sd.round + ' of ' + TRACKS.length + ' — Next: ' + TRACKS[sd.round].gp;
+    : 'After Round ' + sd.round + ' of ' + TRACKS.length + ' — Next: ' + TRACKS[sd.round].gp);
+  // (BUILD 132) champions decided, or who can settle it next time out
+  {
+    const el = $('standings-title'), cl = sd.clinch || {}, parts = [];
+    const nm = id => { const d = DRIVERS.find(x => x.id === id); return d ? d.name : id; };
+    if (cl.driver) parts.push('\u{1F451} ' + nm(cl.driver.id) + ' — World Champion · clinched in Round ' + cl.driver.round);
+    if (cl.team) parts.push('\u{1F451} ' + TEAMS[cl.team.key].name + ' — Constructors\' Champions · clinched in Round ' + cl.team.round);
+    if (!done) clinchPreview(sd).forEach(l => parts.push(l.text));
+    if (el) el.innerHTML = parts.map(p => '<div>' + psEsc(p) + '</div>').join('');
+  }
   setStandingsView('drivers'); // default view is always Drivers
   $('btn-nextround').classList.toggle('hidden', done);
   hud.classList.remove('active');
@@ -3569,12 +3790,153 @@ function showStandings() {
 }
 $('btn-nextround').addEventListener('click', startSeasonRound);
 $('btn-newseason').addEventListener('click', () => {
+  archiveSavedSeason();   // (BUILD 132) the old one is kept, finished or not
   clearSeason();
   clearRaceSnapshot();
   G.seasonData = freshSeason();
   startSeasonRound();
 });
 $('btn-standings-menu').addEventListener('click', backToMenu);
+
+// ---------- Past Seasons screen (BUILD 132) ----------
+// Seasons list -> one season (rounds, drivers, constructors, rename) -> one
+// round (qualifying / race). The season you're racing shows too, live.
+const PS = { view: 'list', num: null, round: null, tab: 'rounds', rtab: 'race', from: 'main' };
+function psEsc(x) { return String(x == null ? '' : x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+// every season: the archive, plus the one being raced if it isn't in there yet
+function psAll() {
+  const a = loadArchive().map(x => Object.assign({ live: false }, x));
+  const cur = loadSeason();
+  if (cur && cur.num && cur.round > 0 && !a.some(x => x.num === cur.num)) {
+    const me = DRIVERS.find(d => d.id === cur.playerId);
+    a.push({ num: cur.num, name: cur.name || null, live: true, done: cur.round >= TRACKS.length, roundsDone: cur.round, total: TRACKS.length,
+      playerId: cur.playerId, playerName: me ? me.name : cur.playerId, playerTeam: me ? me.team : null,
+      points: cur.points || {}, teamPoints: cur.teamPoints || {}, history: cur.history || [], rounds: cur.rounds || [], clinch: cur.clinch || null });
+  }
+  return a.sort((x, y) => y.num - x.num);
+}
+function psDriverName(id, fallback) { const d = DRIVERS.find(x => x.id === id); return d ? d.name : (fallback || id); }
+function psTeamOf(id, fallback) { const d = DRIVERS.find(x => x.id === id); return d ? d.team : fallback; }
+function psSw(team) { return TEAMS[team] ? teamSwatch(team) : '<span style="width:5px;height:14px"></span>'; }
+function psStatus(x) {
+  return x.live && !x.done ? '<span class="ps-st ps-live">IN PROGRESS · R' + x.roundsDone + '/' + x.total + '</span>'
+    : x.done ? '<span class="ps-st ps-done">COMPLETE</span>'
+    : '<span class="ps-st ps-unf">UNFINISHED · R' + x.roundsDone + '/' + x.total + '</span>';
+}
+function psTabs(list, cur, on) {
+  const el = $('ps-tabs'); el.innerHTML = '';
+  list.forEach(([k, label]) => {
+    const b = document.createElement('button');
+    b.className = 'btn small' + (k === cur ? ' selected' : '');
+    b.textContent = label; b.addEventListener('click', () => on(k));
+    el.appendChild(b);
+  });
+}
+function psRow(html, onClick, cls) {
+  const div = document.createElement('div');
+  div.className = 'res-row' + (onClick ? ' click' : '') + (cls ? ' ' + cls : '');
+  div.innerHTML = html;
+  if (onClick) div.addEventListener('click', onClick);
+  $('ps-body').appendChild(div);
+  return div;
+}
+function psRender() {
+  const body = $('ps-body'); body.innerHTML = ''; $('ps-foot').textContent = '';
+  const all = psAll();
+  if (PS.view === 'list') {
+    $('ps-head').textContent = 'Past Seasons';
+    $('ps-sub').textContent = all.length ? 'Tap a season for every round\'s qualifying and race' : '';
+    $('ps-tabs').innerHTML = '';
+    if (!all.length) { body.innerHTML = '<div class="ps-empty">No seasons yet. Finish a round in Season mode and it will be kept here — qualifying and race, every round.</div>'; return; }
+    all.forEach(x => {
+      const o = seasonOrders(x), champ = o.drivers[0], myPos = o.drivers.findIndex(d => d.id === x.playerId) + 1;
+      const lead = x.done ? 'Champion ' : 'Leader ';
+      psRow('<span class="r-name">' + psEsc(seasonTitle(x)) + ' &nbsp;' + psStatus(x) + '<br><span style="font-size:12px;color:#8fa3c8;font-weight:400">'
+        + lead + psEsc(psDriverName(champ.id)) + ' · Constructors: ' + psEsc(TEAMS[o.teams[0].key] ? TEAMS[o.teams[0].key].name : '') + '</span></span>'
+        + '<span class="r-time">You (' + psEsc(x.playerName || '') + '): P' + (myPos || '-') + ' · ' + ((x.points || {})[x.playerId] || 0) + ' pts</span>',
+        () => { PS.view = 'season'; PS.num = x.num; PS.tab = 'rounds'; psRender(); });
+    });
+    return;
+  }
+  const x = all.find(e => e.num === PS.num);
+  if (!x) { PS.view = 'list'; return psRender(); }
+  if (PS.view === 'season') {
+    $('ps-head').textContent = seasonTitle(x);
+    $('ps-sub').innerHTML = psStatus(x) + ' &nbsp; Your seat: ' + psEsc(x.playerName || '') + (x.playerTeam && TEAMS[x.playerTeam] ? ' · ' + psEsc(TEAMS[x.playerTeam].name) : '');
+    psTabs([['rounds', 'Rounds'], ['drivers', 'Drivers'], ['teams', 'Constructors'], ['rename', 'Rename']], PS.tab, k => { PS.tab = k; psRender(); });
+    const o = seasonOrders(x);
+    if (PS.tab === 'rounds') {
+      const rounds = x.rounds || [];
+      TRACKS.forEach((def, i) => {
+        const r = rounds.find(e => e.round === i + 1), h = (x.history || []).find(e => e.round === i + 1);
+        if (!r && !h) { if (i < (x.roundsDone || 0)) psRow('<span class="r-pos">' + (i + 1) + '</span><span class="r-name">' + psEsc(def.gp) + '</span><span class="r-time">—</span>'); return; }
+        const win = r ? r.race[0] : null, pole = r && r.quali ? r.quali[0] : null;
+        const meR = r ? r.race.find(e => e.me) : null, meQ = r && r.quali ? r.quali.find(e => e.me) : null;
+        const winId = win ? win.id : h.winnerId;
+        psRow('<span class="r-pos">' + (i + 1) + '</span>' + psSw(psTeamOf(winId))
+          + '<span class="r-name">' + psEsc(def.gp) + '<br><span style="font-size:12px;color:#8fa3c8;font-weight:400">Winner ' + psEsc(psDriverName(winId))
+          + (pole ? ' · Pole ' + psEsc(psDriverName(pole.id)) : '') + (r && r.proj ? ' · projected from lap ' + r.proj : '') + '</span></span>'
+          + '<span class="r-time">You: ' + (meQ ? 'Q' + meQ.p + (meQ.est ? '*' : '') + ' → ' : '') + (meR ? (meR.st === 'run' ? 'P' + meR.p : meR.st.toUpperCase()) : (h ? 'P' + h.playerPos : '—')) + '</span>',
+          r ? () => { PS.view = 'round'; PS.round = i + 1; PS.rtab = 'race'; psRender(); } : null);
+      });
+      if (!(x.rounds || []).length) $('ps-foot').textContent = 'Full results are kept from BUILD 132 on — earlier rounds show the winner and your finish only.';
+    } else if (PS.tab === 'drivers') {
+      o.drivers.forEach((d, i) => psRow('<span class="r-pos">' + (i + 1) + '</span>' + psSw(psTeamOf(d.id))
+        + '<span class="r-name">' + psEsc(psDriverName(d.id)) + (d.id === x.playerId ? ' (YOU)' : '')
+        + (x.clinch && x.clinch.driver && x.clinch.driver.id === d.id ? ' 👑' : '') + '</span><span class="r-time">' + d.pts + ' pts</span>', null, d.id === x.playerId ? 'me' : ''));
+      if (x.clinch && x.clinch.driver) $('ps-foot').textContent = 'Drivers\' title clinched in Round ' + x.clinch.driver.round + ' (' + (TRACKS[x.clinch.driver.round - 1] || {}).gp + ')';
+    } else if (PS.tab === 'teams') {
+      o.teams.forEach((t, i) => psRow('<span class="r-pos">' + (i + 1) + '</span>' + psSw(t.key)
+        + '<span class="r-name">' + psEsc(TEAMS[t.key].name) + (x.clinch && x.clinch.team && x.clinch.team.key === t.key ? ' 👑' : '') + '</span><span class="r-time">' + t.pts + ' pts</span>',
+        null, t.key === x.playerTeam ? 'me' : ''));
+      if (x.clinch && x.clinch.team) $('ps-foot').textContent = 'Constructors\' title clinched in Round ' + x.clinch.team.round + ' (' + (TRACKS[x.clinch.team.round - 1] || {}).gp + ')';
+    } else if (PS.tab === 'rename') {
+      body.innerHTML = '<div class="ps-k">NAME FOR SEASON ' + x.num + ' (blank = just the number)</div>'
+        + '<div id="ps-rename"><input id="ps-name" maxlength="40" value="' + psEsc(x.name || '') + '" placeholder="e.g. The comeback year"><button class="btn small accent" id="ps-save">Save</button></div>';
+      $('ps-save').addEventListener('click', () => { psRename(x.num, $('ps-name').value.trim()); PS.tab = 'rounds'; psRender(); });
+    }
+    return;
+  }
+  // one round
+  const r = (x.rounds || []).find(e => e.round === PS.round);
+  if (!r) { PS.view = 'season'; return psRender(); }
+  $('ps-head').textContent = 'R' + r.round + ' · ' + r.gp;
+  $('ps-sub').textContent = seasonTitle(x) + ' · ' + r.laps + ' laps' + (r.proj ? ' · PROJECTED from lap ' + r.proj + ' (End Race Now)' : '');
+  psTabs([['quali', 'Qualifying'], ['race', 'Race']], PS.rtab, k => { PS.rtab = k; psRender(); });
+  if (PS.rtab === 'quali') {
+    if (!r.quali) { body.innerHTML = '<div class="ps-empty">No qualifying on record for this round.</div>'; return; }
+    const p1 = r.quali[0] && r.quali[0].time;
+    r.quali.forEach(q => psRow('<span class="r-pos">' + q.p + '</span>' + psSw(psTeamOf(q.id, q.t)) + '<span class="r-name">' + psEsc(psDriverName(q.id, q.n)) + (q.me ? ' (YOU)' : '') + '</span>'
+      + '<span class="r-time">' + (q.time == null ? 'NO TIME' : (q.p === 1 ? fmtTime(q.time) : '+' + (q.time - p1).toFixed(3)) + (q.est ? ' (est.)' : '')) + (q.tyre ? tyreTag(q.tyre) : '') + '</span>',
+      null, q.me ? 'me' : ''));
+    if (r.quali.some(q => q.est)) $('ps-foot').textContent = 'Qualifying skipped: your grid slot was estimated from your car and the difficulty';
+  } else {
+    r.race.forEach(e => psRow('<span class="r-pos">' + e.p + '</span>' + psSw(psTeamOf(e.id, e.t)) + '<span class="r-name">' + psEsc(psDriverName(e.id, e.n)) + (e.me ? ' (YOU)' : '')
+      + (r.fl && r.fl.id === e.id ? ' <span style="color:#a640ff">FL</span>' : '') + '</span>'
+      + '<span class="r-time">' + psEsc(e.txt || '') + (e.pen ? ' (incl. +' + e.pen + 's)' : '') + (e.pts ? ' · ' + e.pts + (e.pts === 1 ? ' pt' : ' pts') : '') + '</span>',
+      null, e.me ? 'me' : ''));
+    if (r.fl) $('ps-foot').textContent = 'Fastest lap: ' + psDriverName(r.fl.id) + ' ' + fmtTime(r.fl.time);
+  }
+}
+function psRename(num, name) {
+  const a = loadArchive(), e = a.find(x => x.num === num);
+  if (e) { e.name = name || null; saveArchive(a); }
+  const cur = loadSeason();
+  if (cur && cur.num === num) { cur.name = name || null; try { localStorage.setItem('f1sim_season', JSON.stringify(cur)); } catch (er) {} }
+  if (G.seasonData && G.seasonData.num === num) G.seasonData.name = name || null;
+}
+function showPastSeasons(from) {
+  PS.view = 'list'; PS.from = from || 'main';
+  psRender();
+  showScreen('seasons');
+}
+$('ps-back').addEventListener('click', () => {
+  if (PS.view === 'round') { PS.view = 'season'; return psRender(); }
+  if (PS.view === 'season') { PS.view = 'list'; return psRender(); }
+  if (PS.from === 'standings') showStandings(); else showScreen('main');
+});
+$('btn-past-seasons').addEventListener('click', () => showPastSeasons('main'));
+$('btn-st-past').addEventListener('click', () => showPastSeasons('standings'));
 // restore any saved season at boot
 {
   const s = loadSeason();
@@ -3585,6 +3947,7 @@ $('btn-standings-menu').addEventListener('click', backToMenu);
 function updateLapPanel() {
   const p = G.player;
   if (!p) return;
+  updateAiChip();
   if (G.mode === 'race') {
     $('lap-val').textContent = Math.min(Math.max(p.phys.lap,1), G.raceLaps) + ' / ' + G.raceLaps;
     $('lap-label').textContent = 'LAP';
@@ -6156,5 +6519,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 131';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 132';
 })();

@@ -303,6 +303,60 @@
   #podium-sub { font-size:15px; letter-spacing:3px; color:#8fa3c8; margin-top:10px; text-transform:uppercase; }
 
   #pause-screen { background:rgba(5,6,10,.85); }
+  /* championship decided (BUILD 132) */
+  #results-champ { margin:2px 0 12px; padding:10px 22px; border-radius:10px; text-align:center;
+    background:linear-gradient(90deg,#3a2a05,#6b4d0c,#3a2a05); border:1px solid #e8b64c; box-shadow:0 0 28px rgba(232,182,76,.35);
+    animation:champGlow 1.6s ease-in-out infinite alternate; }
+  #results-champ .rc-big { font-size:24px; font-weight:900; letter-spacing:3px; color:#ffe39a; text-transform:uppercase; }
+  #results-champ .rc-small { font-size:12px; letter-spacing:2px; color:#f3d48a; margin-top:2px; text-transform:uppercase; }
+  #results-champ .rc-big + .rc-small + .rc-big { margin-top:8px; }
+  @keyframes champGlow { from { box-shadow:0 0 14px rgba(232,182,76,.25); } to { box-shadow:0 0 34px rgba(255,214,102,.55); } }
+  #standings-title { font-size:12px; letter-spacing:1.5px; color:#e8b64c; margin:-4px 0 10px; text-align:center; text-transform:uppercase; }
+  #standings-title div + div { margin-top:3px; }
+  body.short #results-champ { padding:6px 14px; margin-bottom:6px; } body.short #results-champ .rc-big { font-size:17px; }
+  /* AI level: what it applies to, in the pause menu, and on the HUD (BUILD 132) */
+  .ai-scope { font-size:10px; letter-spacing:.5px; color:#5b6b8c; margin-top:5px; }
+  #pause-ai { padding:8px 12px 10px; background:#0c1426; border:1px solid #24365c; border-radius:8px; }
+  #pause-diff { -webkit-appearance:none; appearance:none; width:100%; height:6px; border-radius:3px;
+    background:linear-gradient(90deg,#2a7d3f 0%,#c9a227 55%,#c1121f 100%); outline:none; }
+  #pause-diff::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:18px; height:18px; border-radius:50%; background:#eef3ff; border:2px solid #1e3a8a; }
+  #pause-ai-note { font-size:11px; color:#8fa3c8; margin-top:6px; letter-spacing:.3px; line-height:1.35; }
+  #pause-ai-note b { color:#ffd12e; font-weight:700; }
+  #screen-pause { justify-content:flex-start; overflow-y:auto; padding:14px 0; }
+  #screen-pause > :first-child { margin-top:auto; }
+  #screen-pause > :last-child { margin-bottom:auto; }
+  #ai-chip { font-size:10px; font-weight:800; letter-spacing:1px; color:#8fa3c8; margin-top:4px; }
+  /* main menu: Season + Past Seasons side by side (BUILD 132) */
+  .menu-pair { display:flex; gap:8px; }
+  .menu-pair .btn { flex:1; padding:12px 16px; }
+  .menu-pair .btn + .btn { flex:0 0 auto; font-size:13px; letter-spacing:1px; color:#cdd8f0; }
+  body.short .menu-pair .btn { padding:7px 12px; }
+  /* past seasons (BUILD 132) */
+  #screen-seasons { justify-content:flex-start; overflow-y:auto; padding:18px 0 14px; }
+  #screen-seasons > :first-child { margin-top:auto; }
+  #screen-seasons > :last-child { margin-bottom:auto; }
+  #ps-tabs { display:flex; gap:10px; margin-bottom:12px; flex-wrap:wrap; justify-content:center; }
+  #ps-body { max-height:calc(var(--vh) * 58); overflow-y:auto; min-width:560px; max-width:92vw; background:#0c1426;
+    border:1px solid #24365c; border-radius:10px; padding:12px 18px; }
+  #ps-body .res-row.click { cursor:pointer; }
+  #ps-body .res-row.click:hover { background:#13203c; }
+  #ps-body .ps-k { font-size:11px; letter-spacing:2px; color:#7d8db0; padding:8px 0 4px; }
+  .ps-st { font-size:11px; font-weight:800; letter-spacing:1px; padding:1px 6px; border-radius:3px; }
+  .ps-live { background:#1f5d36; color:#b9f5cf; } .ps-done { background:#5a4512; color:#ffe39a; } .ps-unf { background:#2a3450; color:#aab8d8; }
+  #ps-body .ps-empty { color:#7d8db0; padding:18px 6px; font-size:14px; }
+  #ps-foot { margin-top:10px; font-size:12px; color:#8fa3c8; letter-spacing:1px; min-height:14px; text-align:center; }
+  #ps-rename { display:flex; gap:8px; margin-top:10px; }
+  #ps-rename input { flex:1; padding:8px 10px; font-size:15px; background:#0a1222; color:#fff; border:1px solid #2c4270; border-radius:6px; user-select:text; -webkit-user-select:text; }
+  body.short #ps-body { max-height:calc(var(--vh) * 52); min-width:0; width:92vw; }
+  /* BUILD 132: the main menu scrolls. It was pinned to the window and centred,
+     so on a shorter screen its top and bottom were cut off and the build line
+     sat on top of the driving aids. Auto margins keep it centred when it fits;
+     when it doesn't, it starts at the top and scrolls, build line last. */
+  #screen-main { justify-content:flex-start; overflow-y:auto; overflow-x:hidden; -webkit-overflow-scrolling:touch;
+    overscroll-behavior:contain; touch-action:pan-y; padding-top:18px; }
+  #screen-main > * { flex-shrink:0; }
+  #screen-main > :first-child { margin-top:auto; }
+  #screen-main #loading-note { position:static; transform:none; margin:22px 0 auto; padding-bottom:16px; text-align:center; }
   #loading-note { position:absolute; bottom:14px; left:50%; transform:translateX(-50%); color:#54648a; font-size:12px; letter-spacing:1px; z-index:20; }
   /* championship rivalry: live points swing */
   #title-battle { position:absolute; top:18px; left:50%; transform:translateX(-50%); z-index:12; pointer-events:none;
@@ -467,15 +521,16 @@
     <button class="btn" data-mode="qualify">Qualify</button>
     <button class="btn" data-mode="race">Race</button>
     <button class="btn accent" data-mode="gp">Grand Prix Weekend</button>
-    <button class="btn" data-mode="season">Season</button>
+    <div class="menu-pair"><button class="btn" data-mode="season">Season</button><button class="btn" id="btn-past-seasons" title="Every season you've raced: qualifying and race results for each round">Past Seasons</button></div>
     <div style="margin-top:10px;">
       <div style="font-size:11px; letter-spacing:2px; color:#7d8db0; margin-bottom:6px; display:flex; justify-content:space-between;">
-        <span>AI DIFFICULTY</span><span id="diff-label" style="color:#cdd8f0;">Pro</span>
+        <span>AI LEVEL <span style="color:#5b6b8c;">· every mode</span></span><span id="diff-label" style="color:#cdd8f0;">Pro</span>
       </div>
       <input type="range" id="diff-slider" min="0.95" max="1.20" step="0.005" value="1.06">
       <div style="display:flex; justify-content:space-between; font-size:9px; letter-spacing:1px; color:#5b6b8c; margin-top:2px;">
         <span>ROOKIE</span><span>PRO</span><span>ALIEN</span>
       </div>
+      <div class="ai-scope">Practice traffic · Qualifying · Race · GP Weekend · Season — also in the pause menu</div>
     </div>
     <div style="margin-top:10px;">
       <div style="font-size:11px; letter-spacing:2px; color:#7d8db0; margin-bottom:6px;">RACE DISTANCE</div>
@@ -565,6 +620,7 @@
 <div id="screen-results" class="screen hidden">
   <h2 class="screen-head" id="results-title">Session Results</h2>
   <div class="screen-sub" id="results-sub"></div>
+  <div id="results-champ" class="hidden"></div>
   <div id="results-table"></div>
   <div class="screen-sub" id="results-pace" style="margin-top:8px;font-size:12px;opacity:.85"></div>
   <div class="menu-box" style="margin-top:22px; width:340px;">
@@ -589,6 +645,7 @@
 <div id="screen-standings" class="screen hidden">
   <h2 class="screen-head">Championship Standings</h2>
   <div class="screen-sub" id="standings-sub"></div>
+  <div id="standings-title"></div>
   <div id="standings-toggle" style="display:flex; gap:10px; margin-bottom:14px;">
     <button class="btn small selected" id="st-view-drivers">Drivers</button>
     <button class="btn small" id="st-view-teams">Constructors</button>
@@ -614,8 +671,19 @@
   <div class="menu-box" style="margin-top:14px; width:340px;">
     <button class="btn accent" id="btn-nextround">Next Round</button>
     <button class="btn" id="btn-newseason">New Season</button>
+    <button class="btn" id="btn-st-past">Past Seasons</button>
     <button class="btn" id="btn-standings-menu">Main Menu</button>
   </div>
+</div>
+
+<!-- PAST SEASONS (BUILD 132) -->
+<div id="screen-seasons" class="screen hidden">
+  <h2 class="screen-head" id="ps-head">Past Seasons</h2>
+  <div class="screen-sub" id="ps-sub"></div>
+  <div id="ps-tabs"></div>
+  <div id="ps-body"></div>
+  <div id="ps-foot"></div>
+  <div class="back-link" id="ps-back">&larr; BACK</div>
 </div>
 
 <!-- PAUSE -->
@@ -630,6 +698,11 @@
     <button class="btn" id="btn-restart2">Restart Session</button>
     <button class="btn" id="btn-music2">Music: On</button>
     <button class="btn" id="btn-radiovol2">Radio Volume: Med</button>
+    <div id="pause-ai">
+      <div class="stp-k" style="display:flex;justify-content:space-between;"><span>AI LEVEL</span><span id="pause-diff-label" style="color:#cdd8f0;"></span></div>
+      <input type="range" id="pause-diff" class="diff-range" min="0.95" max="1.20" step="0.005" value="1.06">
+      <div id="pause-ai-note"></div>
+    </div>
     <button class="btn touch-only" id="btn-controls2" onclick="window.OUTLAP_OPEN_CONTROLS&&OUTLAP_OPEN_CONTROLS()">Controls</button>
     <button class="btn" id="btn-menu2">Main Menu</button>
   </div>
@@ -656,6 +729,7 @@
     <div id="lap-val">1 / 5</div>
     <div id="lap-label">LAP</div>
     <div id="session-clock"></div>
+    <div id="ai-chip"></div>
   </div>
   <div class="hud-panel" id="minimap"><canvas id="minimap-canvas" width="150" height="150"></canvas></div>
   <div class="hud-panel" id="weather-panel">
@@ -759,22 +833,22 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/SSAOPass.js"></script>
-<script src="tiltmath.js?v=131"></script>
-<script src="touch.js?v=131"></script>
-<script src="trackdata.js?v=131"></script>
-<script src="tracks.js?v=131"></script>
-<script src="audio.js?v=131"></script>
-<script src="carmodel.js?v=131"></script>
-<script src="elevations.js?v=131"></script>
-<script src="trackbuilder.js?v=131"></script>
-<script src="pitlane.js?v=131"></script>
-<script src="scenery.js?v=131"></script>
-<script src="racelines.js?v=131"></script>
-<script src="racingline.js?v=131"></script>
-<script src="physics.js?v=131"></script>
-<script src="ai.js?v=131"></script>
-<script src="rules.js?v=131"></script>
-<script src="racecontrol.js?v=131"></script>
-<script src="main.js?v=131"></script>
+<script src="tiltmath.js?v=132"></script>
+<script src="touch.js?v=132"></script>
+<script src="trackdata.js?v=132"></script>
+<script src="tracks.js?v=132"></script>
+<script src="audio.js?v=132"></script>
+<script src="carmodel.js?v=132"></script>
+<script src="elevations.js?v=132"></script>
+<script src="trackbuilder.js?v=132"></script>
+<script src="pitlane.js?v=132"></script>
+<script src="scenery.js?v=132"></script>
+<script src="racelines.js?v=132"></script>
+<script src="racingline.js?v=132"></script>
+<script src="physics.js?v=132"></script>
+<script src="ai.js?v=132"></script>
+<script src="rules.js?v=132"></script>
+<script src="racecontrol.js?v=132"></script>
+<script src="main.js?v=132"></script>
 </body>
 </html>

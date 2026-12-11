@@ -63,6 +63,12 @@ car_boxing|Car ahead is boxing.
 car_boxing|Car in front is pitting this lap.
 give_back_track|You gained that off the track. Give the place back.
 give_back_yellow|You passed under yellow. Give the place back.
+champion|That's it! You are the world champion! Get in there!
+champion|World champion! Nobody can catch you now. Brilliant job!
+champion_team|And that's the constructors' title for the team. Champions!
+title_rival|That's the title gone to your rival, I'm afraid. Let's finish the job well.
+can_clinch|You can win the title this weekend. Keep it clean.
+title_decider|Final race, title decider. Everything on the line.
 EOF
 )
 
