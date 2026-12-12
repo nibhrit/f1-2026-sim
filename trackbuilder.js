@@ -526,7 +526,70 @@ function canvasTex(w, h, draw, repX, repY) {
   return tex;
 }
 
+// BUILD 133: a daytime sky with real clouds. The dome maps the canvas top to
+// the zenith and its middle row to the horizon, so everything that shows sits
+// in the top half. Cumulus are built from many soft puffs over a flat, shaded
+// base, smaller and flatter toward the horizon (perspective), and the same
+// texture lights the cars (main.js setupEnvironment), so the paint now picks up
+// cloud reflections. Overcast and night skies keep their own painters.
+function skyTexDay(theme) {
+  const W = 2048, Hh = 1024, horizon = Hh * 0.5;
+  return canvasTex(W, Hh, (ctx, w, h) => {
+    const c = '#' + theme.sky.toString(16).padStart(6, '0');
+    const hz = theme.fogC != null ? '#' + theme.fogC.toString(16).padStart(6, '0') : '#dfe9f2';
+    const g = ctx.createLinearGradient(0, 0, 0, horizon);
+    g.addColorStop(0, '#2a62a8'); g.addColorStop(0.35, '#3f7cc0'); g.addColorStop(0.72, c);
+    g.addColorStop(0.92, hz); g.addColorStop(1, hz);
+    ctx.fillStyle = g; ctx.fillRect(0, 0, w, horizon + 2);
+    ctx.fillStyle = hz; ctx.fillRect(0, horizon, w, h - horizon);
+    // clouds: count by the circuit's sky
+    let sd = (theme.sky * 13 + 777) | 0; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    const nClouds = theme.skyStyle === 'broken' ? 70 : 34;
+    const puff = (x, y, rad, lit, a) => {
+      const gr = ctx.createRadialGradient(x, y - rad * 0.25, rad * 0.1, x, y, rad);
+      gr.addColorStop(0, 'rgba(' + lit + ',' + lit + ',' + Math.min(255, lit + 4) + ',' + a + ')');
+      gr.addColorStop(0.6, 'rgba(' + (lit - 12) + ',' + (lit - 10) + ',' + (lit - 4) + ',' + (a * 0.55).toFixed(3) + ')');
+      gr.addColorStop(1, 'rgba(' + (lit - 30) + ',' + (lit - 26) + ',' + (lit - 18) + ',0)');
+      ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(x, y, rad, 0, 6.2832); ctx.fill();
+    };
+    const cloud = (cx, baseY, size) => {
+      // flat-bottomed heap: puffs piled higher in the middle
+      const n = 7 + (size / 14 | 0), wid = size * (2.4 + r() * 1.6);
+      for (let i = 0; i < n; i++) {
+        const t = (i + r() * 0.8) / n - 0.5;                       // -0.5..0.5 across
+        const heap = Math.cos(t * Math.PI) * size * (0.55 + r() * 0.35);
+        const rad = size * (0.32 + r() * 0.3) * (0.6 + Math.cos(t * Math.PI) * 0.5);
+        const x = cx + t * wid, y = baseY - heap * 0.6 - rad * 0.2;
+        puff(x, y, rad, 236 + (r() * 16 | 0), (0.55 + r() * 0.3).toFixed(3));
+      }
+      // a few highlight puffs on top, and a soft grey underside
+      for (let i = 0; i < 3; i++) puff(cx + (r() - 0.5) * wid * 0.5, baseY - size * (0.55 + r() * 0.3), size * (0.22 + r() * 0.15), 252, 0.5);
+      const ug = ctx.createLinearGradient(0, baseY - size * 0.25, 0, baseY + size * 0.08);
+      ug.addColorStop(0, 'rgba(160,170,186,0)'); ug.addColorStop(1, 'rgba(150,160,176,0.32)');
+      ctx.fillStyle = ug;
+      ctx.beginPath(); ctx.ellipse(cx, baseY - size * 0.08, wid * 0.52, size * 0.22, 0, 0, 6.2832); ctx.fill();
+    };
+    for (let i = 0; i < nClouds; i++) {
+      // nearer the horizon = farther away: smaller, flatter, packed closer
+      const v = Math.pow(r(), 0.55);                                // 0 high .. 1 at the horizon
+      const baseY = horizon * (0.18 + v * 0.78);
+      const size = (84 - v * 62) * (0.6 + r() * 0.8);
+      const cx = r() * w;
+      ctx.save(); ctx.translate(0, baseY); ctx.scale(1, 0.62 + (1 - v) * 0.3); ctx.translate(0, -baseY);
+      cloud(cx, baseY, size);
+      if (cx < size * 4) cloud(cx + w, baseY, size);                // wrap the seam
+      if (cx > w - size * 4) cloud(cx - w, baseY, size);
+      ctx.restore();
+    }
+    // haze over the lowest sky so it meets the fogged scenery without a seam
+    const hg = ctx.createLinearGradient(0, horizon * 0.80, 0, horizon);
+    hg.addColorStop(0, 'rgba(255,255,255,0)'); hg.addColorStop(1, 'rgba(236,242,248,0.55)');
+    ctx.fillStyle = hg; ctx.fillRect(0, horizon * 0.80, w, horizon * 0.2 + 2);
+  });
+}
+
 function skyTex(theme) {
+  if (!theme.night && theme.skyStyle !== 'overcast') return skyTexDay(theme);
   // Night skies need real horizontal resolution: this canvas wraps the whole
   // sky dome, so at 64px wide every 1px star was stretched into a long grey
   // smear across the sky (and the moon into a streak). Day skies are pure
@@ -681,13 +744,8 @@ function asphaltTex() {
       ctx.fillStyle = 'rgb('+v+','+v+','+(v+6)+')';
       ctx.fillRect(Math.random()*w, Math.random()*h, 2, 2);
     }
-    // rubbered-in groove
-    const grd = ctx.createLinearGradient(0,0,w,0);
-    grd.addColorStop(0,'rgba(0,0,0,0)');
-    grd.addColorStop(0.32,'rgba(8,8,10,0.42)');
-    grd.addColorStop(0.68,'rgba(8,8,10,0.42)');
-    grd.addColorStop(1,'rgba(0,0,0,0)');
-    ctx.fillStyle = grd; ctx.fillRect(0,0,w,h);
+    // (BUILD 133: no rubbered groove baked down the middle — the rubber is a
+    // separate layer that follows the real racing line, see rubberLine)
     // faint longitudinal streaks
     for (let i=0;i<26;i++) {
       const x = w*0.3 + Math.random()*w*0.4;
@@ -913,6 +971,118 @@ function upNormals(geo, count) {
 }
 
 // ------------------------------------------------------------
+// Photo surfaces (BUILD 133): real tarmac, grass and gravel from Poly Haven
+// (free for any use, no credit needed) in assets/tex/ — colour, bump (normal)
+// and roughness ("arm": AO / roughness / metal) maps. Loaded after the track
+// is built and swapped in when all three of a set have arrived; until then,
+// or if the files aren't there, the procedural textures stay. Phones and the
+// SMOOTH graphics mode get the 512 px versions in assets/tex/512/.
+// ------------------------------------------------------------
+const SURF_SETS = { asphalt: 'asphalt_track', grass: 'sparse_grass', gravel: 'sandy_gravel' };
+const _surf = {};
+function surfLight() {
+  try {
+    const touch = typeof document !== 'undefined' && document.body && document.body.classList.contains('touch');
+    const smooth = typeof window !== 'undefined' && window.__GFX && window.__GFX.mode === 'smooth';
+    return !!(touch || smooth);
+  } catch (e) { return false; }
+}
+// cb(set) once colour + normal + roughness are all in; {map, normalMap, roughnessMap}
+function loadSurface(key, cb) {
+  if (typeof THREE === 'undefined' || !THREE.TextureLoader || typeof document === 'undefined') return;
+  const name = SURF_SETS[key]; if (!name) return;
+  const dir = 'assets/tex/' + (surfLight() ? '512/' : '');
+  let e = _surf[dir + key];
+  if (!e) {
+    e = _surf[dir + key] = { state: 'loading', set: {}, waiting: [], n: 0 };
+    const L = new THREE.TextureLoader();
+    const parts = [['map', '_diff_1k.jpg', true], ['normalMap', '_nor_gl_1k.jpg', false], ['roughnessMap', '_arm_1k.jpg', false]];
+    parts.forEach(([slot, suf, srgb]) => {
+      L.load(dir + name + suf, tex => {
+        tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+        if (srgb) tex.encoding = THREE.sRGBEncoding;
+        try { if (typeof renderer !== 'undefined') tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); } catch (er) {}
+        e.set[slot] = tex;
+        if (slot === 'map') {        // its average colour, so detail can be laid on without shifting the hue
+          tex.userData = tex.userData || {};      // (r128 textures have no userData)
+          try {
+            const cv = document.createElement('canvas'); cv.width = cv.height = 16;
+            const cx = cv.getContext('2d'); cx.drawImage(tex.image, 0, 0, 16, 16);
+            const d = cx.getImageData(0, 0, 16, 16).data; let r = 0, g = 0, b = 0;
+            for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+            tex.userData.mean = [r / 256 / 255, g / 256 / 255, b / 256 / 255];
+          } catch (er) { tex.userData.mean = [0.4, 0.45, 0.3]; }
+        }
+        if (++e.n === parts.length) { e.state = 'ready'; e.waiting.splice(0).forEach(f => f(e.set)); }
+      }, undefined, () => { e.state = 'missing'; e.waiting.length = 0; });
+    });
+  }
+  if (e.state === 'ready') cb(e.set);
+  else if (e.state === 'loading') e.waiting.push(cb);
+}
+// a copy of a loaded texture with its own tiling (textures share the image)
+function surfTex(tex, rx, ry) {
+  const t = tex.clone(); t.needsUpdate = true;
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
+  return t;
+}
+// put a photo set on a material with a tiling. The photo gives the detail —
+// its light/dark grain and bumps — and the circuit keeps its own colour: the
+// texture's brightness relative to its average multiplies the material colour
+// (a raw photo is a brown-olive grass or a near-black brownish tarmac; this
+// keeps our tuned tarmac grey and each circuit's grass green).
+function _meanLum(set) {
+  const m = (set.map.userData && set.map.userData.mean) || [0.3, 0.3, 0.3];
+  const lin = m.map(c => Math.pow(c, 2.2));
+  return Math.max(0.002, 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]);
+}
+function applySurface(mat, set, rx, ry, opts) {
+  opts = opts || {};
+  mat.map = surfTex(set.map, rx, ry);
+  mat.normalMap = surfTex(set.normalMap, rx, ry);
+  mat.normalScale = new THREE.Vector2(opts.bump || 1, opts.bump || 1);
+  mat.roughnessMap = surfTex(set.roughnessMap, rx, ry);
+  mat.roughness = opts.rough != null ? opts.rough : 1.0;
+  if (opts.tint != null) mat.color.copy(opts.tint instanceof THREE.Color ? opts.tint : new THREE.Color(opts.tint));
+  const meanLum = _meanLum(set), strength = opts.strength != null ? opts.strength : 0.85;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.surfMeanLum = { value: meanLum };
+    sh.uniforms.surfStrength = { value: strength };
+    sh.fragmentShader = 'uniform float surfMeanLum, surfStrength;\n' + sh.fragmentShader.replace(
+      '#include <map_fragment>',
+      '#ifdef USE_MAP\n'
+      + '  vec4 texelColor = mapTexelToLinear(texture2D(map, vUv));\n'
+      + '  float surfL = dot(texelColor.rgb, vec3(0.2126, 0.7152, 0.0722)) / surfMeanLum;\n'
+      + '  diffuseColor.rgb *= mix(1.0, clamp(surfL, 0.15, 3.0), surfStrength);\n'
+      + '#endif');
+  };
+  mat.needsUpdate = true;
+}
+// a photo texture laid over a big, coarsely-mapped surface (the terrain) as
+// fine detail, fading out with distance so it never shimmers far away
+function addDetailMap(mat, tex, scale, strength, fadeFar) {
+  mat.userData.detail = { tex, scale, strength, fadeFar };
+  const mean = (tex.userData && tex.userData.mean) || (tex._srcMean) || [0.4, 0.45, 0.3];
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.detailMap = { value: tex };
+    sh.uniforms.detailMean = { value: new THREE.Vector3(mean[0], mean[1], mean[2]) };
+    sh.uniforms.detailScale = { value: scale };
+    sh.uniforms.detailStrength = { value: strength };
+    sh.uniforms.detailFar = { value: fadeFar };
+    sh.fragmentShader = 'uniform sampler2D detailMap;\nuniform vec3 detailMean;\nuniform float detailScale, detailStrength, detailFar;\n' + sh.fragmentShader.replace(
+      '#include <map_fragment>',
+      '#include <map_fragment>\n'
+      + '  { vec3 dA = texture2D(detailMap, vUv * detailScale).rgb;\n'
+      + '    vec3 dB = texture2D(detailMap, vUv * detailScale * 0.27 + vec2(0.37, 0.71)).rgb;\n'
+      + '    vec3 dd = mix(dA, dB, 0.45);\n'
+      + '    float d = dot(dd, vec3(0.2126, 0.7152, 0.0722)) / max(0.05, dot(detailMean, vec3(0.2126, 0.7152, 0.0722)));\n'
+      + '    float fade = 1.0 - smoothstep(detailFar * 0.35, detailFar, length(vViewPosition));\n'
+      + '    diffuseColor.rgb *= mix(1.0, clamp(d, 0.2, 2.2), detailStrength * fade); }');
+  };
+  mat.needsUpdate = true;
+}
+
+// ------------------------------------------------------------
 // Build all scene meshes for a track. Returns group.
 // ------------------------------------------------------------
 function buildTrackScene(track, scene, themeName) {
@@ -971,6 +1141,11 @@ function buildTrackScene(track, scene, themeName) {
     // rubbered line, and the car now stands out against it.
     roadMat.color.setScalar(ASPHALT_GAIN);
     grp.add(ribbon(hw, -hw, roadMat, 0.05, 0.02));
+    // (BUILD 133) photo tarmac when it's there: ~5 m tiles (ribbon v runs
+    // 0.02 per sample of ~1.6 m along; u spans the width)
+    const vPerM = 0.02 / (track.length / N);
+    loadSurface('asphalt', set => applySurface(roadMat, set, track.width / 5, 1 / (5 * vPerM),
+      { tint: new THREE.Color().setScalar(theme.night ? 0.2 : 0.17), bump: 0.7, strength: 0.75 }));
   }
 
   // --- white edge lines ---
@@ -984,6 +1159,10 @@ function buildTrackScene(track, scene, themeName) {
     color: theme.turf, roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide });
   grp.add(ribbon(hw+0.02, hw+1.15, turfMat, 0.045));
   grp.add(ribbon(-hw-1.15, -hw-0.02, turfMat, 0.045));
+  if (theme.ground !== 'sand') {
+    const vPerM2 = 0.02 / (track.length / N);
+    loadSurface('grass', set => applySurface(turfMat, set, 1.15 / 3, 1 / (3 * vPerM2), { bump: 0.9, strength: 0.9 }));
+  }
 
   // --- kerbs (raised sawtooth blocks, merged: 2 draw calls total) ---
   // Painted concrete: a shared wear sheet tinted red or white, plus a
@@ -1018,19 +1197,24 @@ function buildTrackScene(track, scene, themeName) {
       for (let q = s; q < Math.min(s + step, s1); q++) kerbOcc[side][((q % N) + N) % N] = 1;
       const even = Math.floor((s - s0) / step) % 2 === 0;
       const acc = even ? kerbAcc.r : kerbAcc.w;
+      // (BUILD 133) a real kerb profile: flush with the road at the white
+      // line, rising across its width to a raised outer lip, then a face
+      // down to the verge — alternate blocks a touch higher (the ribs)
       const o1 = side*hw, o2 = side*(hw+w);
-      const lift = even ? hi : lo; // sawtooth
+      const top = (even ? hi : lo) + 0.02;
       const b = acc.v.length / 3;
       acc.v.push(
-        track.px[k]+track.nx[k]*o1, H(k,o1)+lift, track.pz[k]+track.nz[k]*o1,
-        track.px[k]+track.nx[k]*o2, H(k,o2)+0.05, track.pz[k]+track.nz[k]*o2,
-        track.px[k2]+track.nx[k2]*o1, H(k2,o1)+lift, track.pz[k2]+track.nz[k2]*o1,
-        track.px[k2]+track.nx[k2]*o2, H(k2,o2)+0.05, track.pz[k2]+track.nz[k2]*o2
+        track.px[k]+track.nx[k]*o1, H(k,o1)+0.058, track.pz[k]+track.nz[k]*o1,
+        track.px[k]+track.nx[k]*o2, H(k,o2)+top, track.pz[k]+track.nz[k]*o2,
+        track.px[k2]+track.nx[k2]*o1, H(k2,o1)+0.058, track.pz[k2]+track.nz[k2]*o1,
+        track.px[k2]+track.nx[k2]*o2, H(k2,o2)+top, track.pz[k2]+track.nz[k2]*o2,
+        track.px[k]+track.nx[k]*o2, H(k,o2)+0.03, track.pz[k]+track.nz[k]*o2,
+        track.px[k2]+track.nx[k2]*o2, H(k2,o2)+0.03, track.pz[k2]+track.nz[k2]*o2
       );
       // u runs across the kerb (0 = track edge, where the rubber is),
       // v runs along it, one texture tile per block
-      acc.uv.push(0,0, 1,0, 0,1, 1,1);
-      acc.i.push(b, b+1, b+2, b+1, b+3, b+2);
+      acc.uv.push(0,0, 1,0, 0,1, 1,1, 1,0.08, 1,0.92);
+      acc.i.push(b, b+1, b+2, b+1, b+3, b+2,  b+1, b+4, b+3, b+4, b+5, b+3);
     }
   };
   let i = 0;
@@ -1079,6 +1263,85 @@ function buildTrackScene(track, scene, themeName) {
     grp.add(new THREE.Mesh(gg, mat));
   });
 
+  // --- rubber on the racing line + braking skid marks (BUILD 133) ---
+  // The rubbered line used to be a dark band baked down the middle of the
+  // road texture. Rubber is laid where the cars actually drive: a darker,
+  // slightly glossier band following the racing line (two wheel tracks), and
+  // black streaks in the braking zones of the slower corners.
+  {
+    const rl = (typeof racelineFor === 'function' ? racelineFor(track) : null) || track._raceLine || null;
+    if (rl && rl.length === N) {
+      const lineTex = canvasTex(64, 256, (ctx, w, h) => {
+        ctx.clearRect(0, 0, w, h);
+        for (let y = 0; y < h; y++) {
+          const a = 0.75 + Math.random() * 0.25;
+          for (const [c0, c1] of [[0.10, 0.42], [0.58, 0.90]]) {
+            const g = ctx.createLinearGradient(c0 * w, 0, c1 * w, 0);
+            g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.3, 'rgba(0,0,0,' + (0.5 * a).toFixed(3) + ')');
+            g.addColorStop(0.7, 'rgba(0,0,0,' + (0.5 * a).toFixed(3) + ')'); g.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = g; ctx.fillRect(c0 * w, y, (c1 - c0) * w, 1);
+          }
+          // the gap between the wheel tracks carries some too
+          ctx.fillStyle = 'rgba(0,0,0,' + (0.14 * a).toFixed(3) + ')'; ctx.fillRect(0.42 * w, y, 0.16 * w, 1);
+        }
+      });
+      lineTex.encoding = THREE.LinearEncoding;
+      const lineMat = new THREE.MeshStandardMaterial({ color: 0x15161a, alphaMap: lineTex, transparent: true, opacity: 0.85,
+        roughness: 0.72, metalness: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      lineMat.envMapIntensity = 0.35;
+      const v = [], uv = [], ix = [], HW2 = 1.35, lim = hw - 0.3;
+      for (let i = 0; i <= N; i++) {
+        const k = i % N, o = Math.max(-lim + HW2, Math.min(lim - HW2, rl[k]));
+        for (const oo of [o - HW2, o + HW2]) v.push(track.px[k] + track.nx[k] * oo, H(k, oo) + 0.052, track.pz[k] + track.nz[k] * oo);
+        uv.push(0, i * 0.03, 1, i * 0.03);
+        if (i < N) { const a = i * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      }
+      const gg = new THREE.BufferGeometry();
+      gg.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+      gg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      gg.setIndex(ix); upNormals(gg, (N + 1) * 2);
+      const m = new THREE.Mesh(gg, lineMat); m.userData.ground = true; m.renderOrder = 1;
+      grp.add(m);
+      // skid marks: braking into the slower corners (radius under ~60 m)
+      const skidTex = canvasTex(16, 128, (ctx, w, h) => {
+        for (let y = 0; y < h; y++) {
+          const t = y / h, a = Math.sin(t * Math.PI) * (0.55 + Math.random() * 0.45);
+          ctx.fillStyle = 'rgba(0,0,0,' + a.toFixed(3) + ')'; ctx.fillRect(2, y, w - 4, 1);
+        }
+      });
+      skidTex.encoding = THREE.LinearEncoding;
+      const skidMat = new THREE.MeshStandardMaterial({ color: 0x0b0b0d, alphaMap: skidTex, transparent: true, opacity: 0.8,
+        roughness: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+      const sv = [], suv = [], six = [], segM = track.length / N;
+      corners.forEach(c => {
+        if (!(c.kMax > 0.016)) return;
+        const zone = Math.round(140 / segM), nMarks = 3 + Math.floor(rand() * 4);
+        for (let q = 0; q < nMarks; q++) {
+          const len = Math.round((14 + rand() * 40) / segM);
+          const s0 = c.start - zone + Math.floor(rand() * (zone - len * 0.5));
+          const jit = (rand() - 0.5) * 1.4;
+          for (const wheel of [-0.8, 0.8]) {
+            const base = sv.length / 3;
+            for (let j = 0; j <= len; j++) {
+              const k = ((s0 + j) % N + N) % N, o = Math.max(-lim, Math.min(lim, rl[k] + jit + wheel));
+              for (const oo of [o - 0.16, o + 0.16]) sv.push(track.px[k] + track.nx[k] * oo, H(k, oo) + 0.054, track.pz[k] + track.nz[k] * oo);
+              suv.push(0, j / len, 1, j / len);
+              if (j < len) { const a = base + j * 2; six.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+            }
+          }
+        }
+      });
+      if (six.length) {
+        const sg = new THREE.BufferGeometry();
+        sg.setAttribute('position', new THREE.Float32BufferAttribute(sv, 3));
+        sg.setAttribute('uv', new THREE.Float32BufferAttribute(suv, 2));
+        sg.setIndex(six); upNormals(sg, sv.length / 3);
+        const sm = new THREE.Mesh(sg, skidMat); sm.userData.ground = true; sm.renderOrder = 2;
+        grp.add(sm);
+      }
+    }
+  }
+
   // --- run-off outside significant corners (BUILD 118: each track's own) ---
   // 'gravel' = a trap from just past the verge; 'tarmac' = a paved apron;
   // 'mixed' = paved first, gravel beyond. 'paint' lays a coloured strip (or
@@ -1096,6 +1359,10 @@ function buildTrackScene(track, scene, themeName) {
     const gravelMat = new THREE.MeshStandardMaterial({
       color: theme.gravel != null ? theme.gravel : (theme.ground === 'sand' ? 0x94805a : 0xc2ad7e),
       map: gravelTex(), roughness: 1.0, metalness: 0.0, side: THREE.DoubleSide });
+    // (BUILD 133) photo gravel, tinted to the circuit's own (UVs: 4 m tiles)
+    {
+      loadSurface('gravel', set => applySurface(gravelMat, set, 1, 1, { bump: 1.2, strength: 1.0 }));
+    }
     const apronMat = new THREE.MeshStandardMaterial({
       map: apronTex(), roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide });
     apronMat.color.setScalar(ASPHALT_GAIN * 1.1);   // unrubbered: a shade lighter than the line
@@ -1349,11 +1616,19 @@ function buildTrackScene(track, scene, themeName) {
     gg.computeVertexNormals();
     const tx = groundTex(theme);
     tx.repeat.set(1,1);
-    const ground = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({
+    const groundMat = new THREE.MeshStandardMaterial({
       map: tx, roughness: 0.98, metalness: 0.0,
-      polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4 }));
+      polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4 });
+    const ground = new THREE.Mesh(gg, groundMat);
     ground.userData.ground = true;
     grp.add(ground);
+    // (BUILD 133) real grass blades over the mown stripes, close up: the
+    // terrain's UVs run 0..40 over the whole span, so ~4 m tiles = span/160
+    if (theme.ground !== 'sand') loadSurface('grass', set => {
+      const d = set.map.clone(); d.needsUpdate = true; d.wrapS = d.wrapT = THREE.RepeatWrapping;
+      d.userData = { mean: set.map.userData && set.map.userData.mean };
+      addDetailMap(groundMat, d, span / 40 / 4, 0.75, 180);
+    });
   }
 
   // the car needs this to sit on the ground when it runs off the road
@@ -1930,11 +2205,20 @@ function gridSlot(track, i) {
 // draw minimap onto a 2d canvas
 // zoom = 1 fits the whole circuit; higher zooms in and follows the car
 // (cxWorld/czWorld), so you can read the corner you're actually approaching.
-function drawMinimapBase(track, canvas, zoom, cxWorld, czWorld) {
+// BUILD 133: pass `heading` (radians, the car's) with a zoom > 1 for a
+// rolling map — the canvas is left rotated so the car's direction points up;
+// anything the caller then draws through mapPoint() rotates with it.
+function drawMinimapBase(track, canvas, zoom, cxWorld, czWorld, heading) {
   zoom = zoom || 1;
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
+  if (ctx.setTransform) ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0,0,W,H);
+  if (heading != null && zoom > 1.01 && cxWorld != null && ctx.rotate) {
+    // map space: x right, z down; the car moves along (sin h, cos h)
+    const th = -Math.PI / 2 - Math.atan2(Math.cos(heading), Math.sin(heading));
+    ctx.translate(W / 2, H / 2); ctx.rotate(th); ctx.translate(-W / 2, -H / 2);
+  }
   let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9;
   for (let k=0;k<track.n;k++){
     minX=Math.min(minX,track.px[k]); maxX=Math.max(maxX,track.px[k]);

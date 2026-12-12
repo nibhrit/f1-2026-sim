@@ -11,6 +11,10 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>Outlap — Grand Prix racing</title>
+<!-- BUILD 133: broadcast HUD font (Titillium Web, SIL Open Font License); falls back to a condensed system face -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Titillium+Web:ital,wght@0,400;0,600;0,700;0,900;1,600;1,700&display=swap">
 <style>
   :root { --vh:1vh; --vw:1vw; --sat:env(safe-area-inset-top); --sar:env(safe-area-inset-right); --sab:env(safe-area-inset-bottom); --sal:env(safe-area-inset-left); }
   * { margin:0; padding:0; box-sizing:border-box; }
@@ -410,6 +414,105 @@
   #gfx-stats { position:fixed; left:50%; bottom:2px; transform:translateX(-50%); z-index:60; font:10px monospace; color:#9fe0a8; background:rgba(0,0,0,.55); padding:2px 8px; border-radius:4px; pointer-events:none; white-space:nowrap; }
   #controls-hint.faded { opacity: 0; }
 
+  /* ================= BUILD 133: broadcast-style HUD ================= */
+  #hud { font-family:'Titillium Web','Arial Narrow','Roboto Condensed','Segoe UI',Arial,sans-serif; }
+  #hud .hud-panel { background:linear-gradient(180deg, rgba(16,19,30,.86), rgba(8,10,18,.82)); border:none; border-radius:4px;
+    box-shadow:0 3px 12px rgba(0,0,0,.35); backdrop-filter:blur(4px); -webkit-backdrop-filter:blur(4px); }
+  /* tower head: red position box + lap counter */
+  #tower-head { position:absolute; left:24px; top:24px; width:236px; height:46px; display:flex; align-items:stretch;
+    filter:drop-shadow(0 3px 8px rgba(0,0,0,.4)); }
+  #pos-box { position:relative; z-index:1; display:flex; align-items:baseline; justify-content:center; min-width:88px; padding:0 14px 0 10px;
+    background:linear-gradient(180deg,#f0140a,#c00500); color:#fff; border-radius:4px 0 0 4px;
+    clip-path:polygon(0 0, 100% 0, calc(100% - 10px) 100%, 0 100%); }
+  #pos-box b { font-size:34px; font-weight:900; font-style:italic; line-height:46px; letter-spacing:-.5px; }
+  #pos-box span { font-size:15px; font-weight:700; opacity:.82; margin-left:2px; }
+  #pos-box.off { display:none; }
+  #tower-head #lap-panel { position:static; flex:1; margin-left:-10px; padding:3px 10px 3px 18px; border-radius:0 4px 4px 0; text-align:left;
+    display:grid; grid-template-columns:auto 1fr; grid-template-rows:auto auto; column-gap:8px; align-content:center; box-shadow:none; }
+  #pos-box.off + #lap-panel { margin-left:0 !important; padding-left:12px !important; border-radius:4px !important; }
+  #lap-label { grid-column:1; grid-row:1; align-self:center; font-size:10px; font-weight:700; letter-spacing:1.5px; color:#9aa6c4; }
+  #lap-val { grid-column:2; grid-row:1; text-align:right; font-size:22px; font-weight:900; line-height:1.05; font-variant-numeric:tabular-nums; }
+  #session-clock { grid-column:1; grid-row:2; margin-top:0; font-size:12px; font-weight:700; line-height:1.2; white-space:nowrap; }
+  #ai-chip { grid-column:2; grid-row:2; margin-top:0; text-align:right; align-self:center; font-size:9.5px; font-weight:700; color:#8f9bb8; white-space:nowrap; }
+  /* timing tower rows */
+  #pos-panel { left:24px; top:76px; width:236px; min-width:0; padding:0; overflow-x:hidden;
+    max-height:calc(var(--vh) * 100 - 76px - 120px); }
+  #hud .pos-row { height:21px; margin:0; padding:0 8px 0 0; gap:6px; font-size:13px; line-height:21px;
+    border-bottom:1px solid rgba(255,255,255,.045); }
+  #hud .pos-row:nth-child(even) { background:rgba(255,255,255,.028); }
+  #hud .pos-row .p-num { width:24px; flex-shrink:0; align-self:stretch; text-align:center; color:#fff; font-weight:900; background:rgba(255,255,255,.07); }
+  #hud .pos-row .p-swatch { width:3px; height:14px; border-radius:1px; flex-shrink:0; }
+  #hud .pos-row .p-name { font-weight:700; letter-spacing:.6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #hud .pos-row .p-gap { color:#c3cce2; font-size:12px; font-weight:600; font-variant-numeric:tabular-nums; }
+  #hud .pos-row .p-tyre { width:13px; height:13px; line-height:13px; font-size:8.5px; margin-right:0; }
+  #hud .pos-row.me { background:linear-gradient(90deg,#ffffff,#e4e9f4); color:#0a0d16; }
+  #hud .pos-row.me .p-num { background:#e10600; color:#fff; }
+  #hud .pos-row.me .p-gap { color:#3a4560; }
+  #hud .pos-row.rival:not(.me) .p-num { background:rgba(225,6,0,.35); }
+  /* lap timing + sector tabs: top right */
+  #timing { left:auto; right:24px; top:24px; min-width:236px; padding:9px 14px 10px; }
+  #timing .t-row { margin:1px 0; font-size:14px; }
+  #timing .t-label { font-size:10px; font-weight:700; letter-spacing:1.5px; color:#9aa6c4; }
+  #timing .t-val { font-weight:700; }
+  #cur-time { font-size:24px !important; font-weight:900 !important; line-height:1.1; }
+  #sector-row { gap:3px; margin-top:7px; }
+  #hud .sec { border-radius:2px; padding:2px 2px 2px; font-size:12px; font-weight:700; background:rgba(255,255,255,.07); color:#aab4cc;
+    border-top:3px solid #3a4560; }
+  #hud .sec.live { background:rgba(255,255,255,.13); color:#fff; border-top-color:#dfe8ff; }
+  #hud .sec.slow { background:rgba(255,209,46,.17); color:#ffe48a; border-top-color:#ffd12e; }
+  #hud .sec.pb   { background:rgba(46,204,113,.19); color:#a6f2c5; border-top-color:#2ecc71; }
+  #hud .sec.sb   { background:rgba(166,64,255,.24); color:#e4c6ff; border-top-color:#a640ff; }
+  #minimap { top:186px; }
+  #minimap.roll { border-radius:50%; padding:5px; }
+  #minimap.roll canvas { border-radius:50%; }
+  #weather-panel { top:358px; min-width:166px; }
+  #weather-text { font-size:12px; font-weight:700; }
+  /* rev cluster: shift lights over speed | gear | DRS, bottom centre */
+  #rev-cluster { position:absolute; left:50%; bottom:16px; transform:translateX(-50%); width:268px; pointer-events:none;
+    filter:drop-shadow(0 3px 10px rgba(0,0,0,.45)); }
+  #shift-lights { display:flex; gap:4px; justify-content:center; padding:5px 10px 4px; margin:0 26px;
+    background:rgba(6,8,14,.86); border-radius:10px 10px 0 0; }
+  #shift-lights i { width:11px; height:11px; border-radius:50%; background:#1c202c; box-shadow:inset 0 1px 2px rgba(0,0,0,.7); }
+  #shift-lights i.on:nth-child(-n+5) { background:#2ee86a; box-shadow:0 0 7px #2ee86a; }
+  #shift-lights i.on:nth-child(n+6):nth-child(-n+10) { background:#ff2a1f; box-shadow:0 0 7px #ff2a1f; }
+  #shift-lights i.on:nth-child(n+11) { background:#5a82ff; box-shadow:0 0 7px #5a82ff; }
+  #shift-lights.limit i { background:#5a82ff !important; box-shadow:0 0 9px #5a82ff !important; }
+  #rc-row { display:grid; grid-template-columns:1fr 62px 1fr; align-items:center; height:54px;
+    background:linear-gradient(180deg, rgba(16,19,30,.9), rgba(8,10,18,.86)); border-radius:6px; overflow:hidden; }
+  #rc-speed { display:flex; flex-direction:column; align-items:flex-end; padding-right:12px; line-height:1; }
+  #hud #speed-val { font-size:31px; font-weight:900; font-style:normal; font-variant-numeric:tabular-nums; }
+  #hud #speed-unit { font-size:9px; font-weight:700; letter-spacing:2px; color:#8f9bb8; margin-top:1px; }
+  #hud #gear-val { margin:0; height:54px; line-height:54px; text-align:center; font-size:40px; font-weight:900; color:#0a0d16;
+    background:linear-gradient(180deg,#ffffff,#dde3ef); }
+  #rc-drs { padding-left:12px; text-align:left; }
+  #hud #drs-badge { margin:0; font-size:13px; padding:1px 8px; }
+  #rev-cluster #rpm-bar { display:none; }
+  /* car status (tyres, aids, damage): bottom right */
+  #speedo { min-width:0; padding:8px 14px; }
+  #hud #tyre-row { margin-top:6px; }
+  #hud #aid-row { margin-top:4px; }
+  /* live gaps flank the rev cluster: car ahead on the left, car behind on the right */
+  #close-gaps { bottom:30px; width:560px; justify-content:space-between; }
+  #cg-behind { margin-left:auto; }
+  #stewards { bottom:112px; }
+  /* name tags over the cars ahead */
+  #car-tags { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+  .ctag { position:absolute; left:0; top:0; display:none; align-items:center; gap:5px; white-space:nowrap;
+    background:rgba(8,10,18,.8); border-radius:3px; padding:0 7px 0 0; font-size:12px; font-weight:700; line-height:17px; color:#fff;
+    will-change:transform; }
+  .ctag .ct-p { background:#fff; color:#0a0d16; font-weight:900; padding:0 5px; border-radius:3px 0 0 3px; }
+  .ctag .ct-sw { width:3px; height:11px; border-radius:1px; }
+  .ctag .ct-d { color:#ffd12e; font-size:11px; font-variant-numeric:tabular-nums; }
+  .ctag::after { content:''; position:absolute; left:50%; bottom:-5px; margin-left:-5px;
+    border-left:5px solid transparent; border-right:5px solid transparent; border-top:5px solid rgba(8,10,18,.8); }
+  .ctag.rival .ct-p { background:#e10600; color:#fff; }
+  /* key hints as keyboard chips, bottom left */
+  #controls-hint { left:24px; bottom:24px; transform:none; display:flex; flex-wrap:wrap; gap:5px 6px; max-width:470px;
+    background:none; padding:0; border-radius:0; font-size:11px; letter-spacing:.4px; color:#d3dbec; }
+  #controls-hint .kc { display:inline-flex; align-items:center; gap:3px; padding:2px 8px 2px 3px; border-radius:4px; background:rgba(8,10,18,.74); }
+  #controls-hint kbd { font-family:inherit; font-size:10px; font-weight:700; min-width:18px; padding:0 4px; line-height:15px; text-align:center;
+    color:#0a0d16; background:#e9edf6; border-radius:3px; box-shadow:0 2px 0 #8d97ad; margin-right:2px; }
+
   /* ================= TOUCH DEVICES (body.touch, set by touch.js) ================= */
   body.touch, body.touch * { -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
   body.touch input, body.touch textarea { -webkit-user-select:auto; user-select:auto; }
@@ -423,15 +526,17 @@
   body.touch .btn.touch-only { display:block; }
   /* HUD: panels move out of the thumbs' way and shrink */
   body.touch .hud-panel { transform-origin:top left; }
-  body.touch #timing { left:max(10px, var(--sal)); top:8px; transform:scale(.72); }
-  body.touch #pos-panel { left:max(10px, var(--sal)); top:116px; transform:scale(.72); max-height:calc((calc(var(--vh) * 60) - 140px) / .72); }
-  body.touch #lap-panel { right:max(10px, var(--sar)); top:8px; transform:scale(.72); transform-origin:top right; }
-  body.touch #minimap { right:max(10px, var(--sar)); top:70px; transform:scale(.6); transform-origin:top right; }
-  body.touch #weather-panel { right:max(10px, var(--sar)); top:184px; transform:scale(.6); transform-origin:top right; }
-  body.touch #speedo { right:auto; left:50%; bottom:6px; transform:translateX(-50%) scale(.56); transform-origin:bottom center; }
-  body.touch #pit-hint { right:auto; left:50%; bottom:118px; transform:translateX(-50%); }
-  body.touch #close-gaps { bottom:104px; transform:translateX(-50%) scale(.8); transform-origin:bottom center; }
-  body.touch #stewards { bottom:136px; transform:translateX(-50%) scale(.85); transform-origin:bottom center; max-width:60vw; }
+  /* BUILD 133: tower head + rows down the left, timing / map / weather down the right, rev cluster bottom centre */
+  body.touch #tower-head { left:max(10px, var(--sal)); top:8px; transform:scale(.72); transform-origin:top left; }
+  body.touch #pos-panel { left:max(10px, var(--sal)); top:45px; transform:scale(.72); max-height:calc((calc(var(--vh) * 60) - 52px) / .72); }
+  body.touch #timing { left:auto; right:max(10px, var(--sar)); top:8px; transform:scale(.66); transform-origin:top right; }
+  body.touch #minimap { right:max(10px, var(--sar)); top:112px; transform:scale(.52); transform-origin:top right; }
+  body.touch #weather-panel { right:max(10px, var(--sar)); top:202px; transform:scale(.55); transform-origin:top right; }
+  body.touch #rev-cluster { bottom:6px; transform:translateX(-50%) scale(.62); transform-origin:bottom center; }
+  body.touch #speedo { right:auto; left:50%; bottom:58px; transform:translateX(-50%) scale(.56); transform-origin:bottom center; }
+  body.touch #pit-hint { right:auto; left:50%; bottom:124px; transform:translateX(-50%); }
+  body.touch #close-gaps { bottom:108px; width:auto; transform:translateX(-50%) scale(.8); transform-origin:bottom center; }
+  body.touch #stewards { bottom:142px; transform:translateX(-50%) scale(.85); transform-origin:bottom center; max-width:60vw; }
   body.touch #title-battle { top:58px; }
   body.touch #box-call { top:96px; pointer-events:auto; }
   body.touch .bc-chip { min-width:46px; padding:8px 8px; font-size:17px; }
@@ -724,24 +829,36 @@
       <span class="sec" id="sec2">S3 --.-</span>
     </div>
   </div>
-  <div class="hud-panel" id="pos-panel"></div>
-  <div class="hud-panel" id="lap-panel">
-    <div id="lap-val">1 / 5</div>
-    <div id="lap-label">LAP</div>
-    <div id="session-clock"></div>
-    <div id="ai-chip"></div>
+  <!-- BUILD 133: broadcast tower — red position box + lap counter on top, tower rows below -->
+  <div id="tower-head">
+    <div id="pos-box"><b id="pos-box-p">P–</b><span id="pos-box-of"></span></div>
+    <div class="hud-panel" id="lap-panel">
+      <div id="lap-label">LAP</div>
+      <div id="lap-val">1 / 5</div>
+      <div id="session-clock"></div>
+      <div id="ai-chip"></div>
+    </div>
   </div>
+  <div class="hud-panel" id="pos-panel"></div>
   <div class="hud-panel" id="minimap"><canvas id="minimap-canvas" width="150" height="150"></canvas></div>
   <div class="hud-panel" id="weather-panel">
     <div id="weather-text">DRY</div>
     <div id="weather-bar"><div id="weather-fill"></div></div>
   </div>
+  <div id="car-tags"></div>
+  <!-- BUILD 133: rev cluster — LED shift lights over speed | gear | DRS -->
+  <div id="rev-cluster">
+    <div id="shift-lights"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div id="rc-row">
+      <div id="rc-speed"><span id="speed-val">0</span><span id="speed-unit">KM/H</span></div>
+      <div id="gear-val">N</div>
+      <div id="rc-drs"><span id="drs-badge">DRS</span></div>
+    </div>
+    <div id="rpm-bar"><div id="rpm-fill"></div></div>
+  </div>
   <div class="hud-panel" id="speedo">
     <div id="dmg-info"></div>
     <div id="drs-info"></div>
-    <div><span id="drs-badge">DRS</span><span id="speed-val">0</span> <span id="speed-unit">KM/H</span></div>
-    <div id="gear-val">N</div>
-    <div id="rpm-bar"><div id="rpm-fill"></div></div>
     <div id="aid-row"><span id="aid-abs">ABS</span><span id="aid-tc">TC</span><span id="aid-lock">LOCK</span></div>
     <div id="aid-flat" style="display:none"></div>
     <div id="tyre-row"><span id="tyre-temp">60°</span><span id="tyre-dot"></span><span id="tyre-letter">M</span><div id="tyre-bar"><div id="tyre-fill"></div></div></div>
@@ -773,7 +890,7 @@
     <div id="bc-hint"></div>
   </div>
   <div id="stewards"></div>
-  <div id="controls-hint">W/&uarr; throttle &nbsp;&middot;&nbsp; S/&darr;/SPACE brake &nbsp;&middot;&nbsp; A/D steer &nbsp;&middot;&nbsp; C camera &nbsp;&middot;&nbsp; L racing line &nbsp;&middot;&nbsp; V look back &nbsp;&middot;&nbsp; P pit &nbsp;&middot;&nbsp; M map zoom &nbsp;&middot;&nbsp; N sound &nbsp;&middot;&nbsp; R reset &nbsp;&middot;&nbsp; ESC pause</div>
+  <div id="controls-hint"><span class="kc"><kbd>W</kbd><kbd>&uarr;</kbd>Throttle</span><span class="kc"><kbd>S</kbd><kbd>&darr;</kbd><kbd>Space</kbd>Brake</span><span class="kc"><kbd>A</kbd><kbd>D</kbd>Steer</span><span class="kc"><kbd>C</kbd>Camera</span><span class="kc"><kbd>L</kbd>Racing line</span><span class="kc"><kbd>V</kbd>Look back</span><span class="kc"><kbd>P</kbd>Pit</span><span class="kc"><kbd>M</kbd>Map</span><span class="kc"><kbd>N</kbd>Sound</span><span class="kc"><kbd>R</kbd>Reset</span><span class="kc"><kbd>Esc</kbd>Pause</span></div>
 </div>
 
 <!-- TYRE COMPOUND PICKER -->
@@ -833,22 +950,22 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/SSAOPass.js"></script>
-<script src="tiltmath.js?v=132"></script>
-<script src="touch.js?v=132"></script>
-<script src="trackdata.js?v=132"></script>
-<script src="tracks.js?v=132"></script>
-<script src="audio.js?v=132"></script>
-<script src="carmodel.js?v=132"></script>
-<script src="elevations.js?v=132"></script>
-<script src="trackbuilder.js?v=132"></script>
-<script src="pitlane.js?v=132"></script>
-<script src="scenery.js?v=132"></script>
-<script src="racelines.js?v=132"></script>
-<script src="racingline.js?v=132"></script>
-<script src="physics.js?v=132"></script>
-<script src="ai.js?v=132"></script>
-<script src="rules.js?v=132"></script>
-<script src="racecontrol.js?v=132"></script>
-<script src="main.js?v=132"></script>
+<script src="tiltmath.js?v=133"></script>
+<script src="touch.js?v=133"></script>
+<script src="trackdata.js?v=133"></script>
+<script src="tracks.js?v=133"></script>
+<script src="audio.js?v=133"></script>
+<script src="carmodel.js?v=133"></script>
+<script src="elevations.js?v=133"></script>
+<script src="trackbuilder.js?v=133"></script>
+<script src="pitlane.js?v=133"></script>
+<script src="scenery.js?v=133"></script>
+<script src="racelines.js?v=133"></script>
+<script src="racingline.js?v=133"></script>
+<script src="physics.js?v=133"></script>
+<script src="ai.js?v=133"></script>
+<script src="rules.js?v=133"></script>
+<script src="racecontrol.js?v=133"></script>
+<script src="main.js?v=133"></script>
 </body>
 </html>

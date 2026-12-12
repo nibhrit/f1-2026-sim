@@ -4250,6 +4250,89 @@ function updateSpotter() {
   $('sp-bar-r').style.opacity = barR ? '1' : '0';
 }
 
+// ---------- BUILD 133: shift lights ----------
+// 15 LEDs (5 green, 5 red, 5 blue) across the useful band, ~10,000 rpm to the
+// shift point; all blue and flashing = shift now (not in top gear).
+function updateShiftLights(ph) {
+  const el = $('shift-lights'); if (!el) return;
+  if (!el._leds) el._leds = Array.from(el.children);
+  const f = ph.rpmFrac || 0;
+  const n = Math.max(0, Math.min(15, Math.round((f - 0.62) / 0.35 * 15)));
+  const g = ph.gear, limit = f > 0.965 && g !== 8 && g !== 'N' && g !== 'R' && ph.throttle > 0.3;
+  const flash = limit && (performance.now() % 160) < 80;
+  if (el._n !== n) {
+    el._n = n;
+    el._leds.forEach((d, i) => { const on = i < n; if (d._on !== on) { d._on = on; d.className = on ? 'on' : ''; } });
+  }
+  if (el._flash !== flash) { el._flash = flash; el.classList.toggle('limit', flash); }
+}
+
+// ---------- BUILD 133: name tags over the cars ahead ----------
+// Up to three cars within 160 m ahead get a broadcast tag (position, team
+// colour, code, distance), placed over the car in screen space.
+const _tagV = new THREE.Vector3();
+function updateCarTags() {
+  const box = $('car-tags'); if (!box) return;
+  const me = G.player;
+  if (!box._pool) {
+    box._pool = [];
+    for (let i = 0; i < 3; i++) {
+      const t = document.createElement('div');
+      t.className = 'ctag';
+      t.innerHTML = '<span class="ct-p"></span><span class="ct-sw"></span><span class="ct-n"></span><span class="ct-d"></span>';
+      t._p = t.children[0]; t._sw = t.children[1]; t._n = t.children[2]; t._d = t.children[3];
+      box.appendChild(t); box._pool.push(t);
+    }
+  }
+  const pool = box._pool;
+  const show = G.state === 'driving' && me && me.mesh && !me.pitState && !keys['KeyV'];
+  const picks = [];
+  if (show) {
+    const L = G.track.length;
+    for (const o of G.cars) {
+      if (o === me || o.retired || o.finished || o.pitState || !o.mesh || (o.phys && o.phys.inPit)) continue;
+      const d = (((o.phys.lapDist - me.phys.lapDist) % L) + L) % L;
+      if (d > 6 && d < 160) picks.push([d, o]);
+    }
+    picks.sort((a, b) => a[0] - b[0]);
+  }
+  const hud = $('hud'), W = hud ? hud.clientWidth : VW(), H = hud ? hud.clientHeight : VH();
+  if (picks.length) camera.updateMatrixWorld();
+  let used = 0;
+  const placed = [];                       // tags already placed: nearer cars win, farther ones stack above
+  for (let i = 0; i < picks.length && used < pool.length; i++) {
+    const [d, o] = picks[i];
+    _tagV.copy(o.mesh.position); _tagV.y += 1.35;
+    _tagV.project(camera);
+    if (_tagV.z > 1 || _tagV.z < -1 || Math.abs(_tagV.x) > 0.96 || _tagV.y > 0.96 || _tagV.y < -0.9) continue;
+    const t = pool[used++];
+    const x = (_tagV.x + 1) / 2 * W;
+    let y = (1 - _tagV.y) / 2 * H - 6;
+    const TW = 112, TH = 21;               // tag footprint (px) for the overlap check
+    for (let guard = 0; guard < 4; guard++) {
+      const hit = placed.find(q => Math.abs(q.x - x) < TW && Math.abs(q.y - y) < TH);
+      if (!hit) break;
+      y = hit.y - TH;
+    }
+    placed.push({ x, y });
+    t.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) translate(-50%,-100%)';
+    t.style.opacity = d > 110 ? Math.max(0.2, 1 - (d - 110) / 60).toFixed(2) : '1';
+    const pos = G._posOf && G._posOf.get(o);
+    const pt = pos ? String(pos) : '';
+    if (t._p.textContent !== pt) { t._p.textContent = pt; t._p.style.display = pt ? '' : 'none'; }
+    if (t._n.textContent !== o.driver.id) {
+      t._n.textContent = o.driver.id;
+      t._sw.style.background = '#' + TEAMS[o.driver.team].color.toString(16).padStart(6, '0');
+    }
+    const dt = Math.round(d) + ' m';
+    if (t._d.textContent !== dt) t._d.textContent = dt;
+    const rv = o === G.rivalCar;
+    if (t._rv !== rv) { t._rv = rv; t.classList.toggle('rival', rv); }
+    if (t.style.display !== 'flex') t.style.display = 'flex';
+  }
+  for (let i = used; i < pool.length; i++) if (pool[i].style.display !== 'none') pool[i].style.display = 'none';
+}
+
 // Timing tower scrolls (mouse wheel), and on its own keeps your row in view —
 // so in P15 you still see your time and the cars around you. A manual scroll
 // is respected for 4 s before it follows you again.
@@ -4307,6 +4390,7 @@ function updateHUD() {
   $('speed-val').textContent = p.phys.kmh;
   $('gear-val').textContent = p.phys.gear;
   $('rpm-fill').style.width = (p.phys.rpmFrac*100).toFixed(0) + '%';
+  updateShiftLights(p.phys);
   // tyre compound + wear
   {
     const cw = COMPOUNDS[p.phys.compound];
@@ -4377,6 +4461,8 @@ function updateHUD() {
 
   // positions
   const panel = $('pos-panel');
+  let myPos = 0, fieldN = 0;
+  G._posOf = null;
   if (G.mode === 'race' && G.cars.length > 1) {
     let order = G.cars.slice().sort((a,b) => {
       if (!!a.retired !== !!b.retired) return a.retired ? 1 : -1;
@@ -4407,6 +4493,8 @@ function updateHUD() {
     }
     let html = '';
     const leader = order[0];
+    G._posOf = new Map(order.map((c, i) => [c, i + 1]));
+    myPos = G._posOf.get(p) || 0; fieldN = order.length;
     order.forEach((c,i) => {
       const sw = '#' + TEAMS[c.driver.team].color.toString(16).padStart(6,'0');
       let gap = '';
@@ -4454,6 +4542,8 @@ function updateHUD() {
     // the player's badge tracks the tyre they're on right now
     rows.push({ name:p.driver.id, time:p.bestLap || 99999, me:true, team:p.driver.team, tyre:p.phys.compound });
     rows.sort((a,b)=>a.time-b.time);
+    myPos = rows.findIndex(r => r.me) + 1; fieldN = rows.length;
+    if (!(p.bestLap > 0)) myPos = 0;            // no time set yet: no position
     let html = '';
     rows.forEach((r,i) => {
       const sw = '#' + TEAMS[r.team].color.toString(16).padStart(6,'0');
@@ -4470,6 +4560,21 @@ function updateHUD() {
     panel.style.display = 'none';
   }
   keepMeInView(panel);
+  // red position box over the tower (race + qualifying)
+  {
+    const box = $('pos-box');
+    if (box) {
+      const on = G.mode === 'race' ? G.cars.length > 1 : G.mode === 'qualify' && !!G.qualiAITimes;
+      box.classList.toggle('off', !on);
+      if (on) {
+        const t = myPos ? 'P' + myPos : 'P–', of = fieldN ? '/' + fieldN : '';
+        const pe = $('pos-box-p'), oe = $('pos-box-of');
+        if (pe.textContent !== t) pe.textContent = t;
+        if (oe.textContent !== of) oe.textContent = of;
+      }
+    }
+  }
+  updateCarTags();
 
   // weather indicator + rain overlay
   {
@@ -4490,7 +4595,10 @@ function updateHUD() {
   }
 
   // minimap dots (zoomed views follow the player's car)
-  drawMinimapBase(G.track, $('minimap-canvas'), MAP_ZOOMS[G.mapZoom], p.phys.x, p.phys.z);
+  // BUILD 133: zoomed views roll with the car (your heading always points up)
+  const mz = MAP_ZOOMS[G.mapZoom], roll = mz > 1.01;
+  { const mm = $('minimap'); if (mm && mm.classList.contains('roll') !== roll) mm.classList.toggle('roll', roll); }
+  drawMinimapBase(G.track, $('minimap-canvas'), mz, p.phys.x, p.phys.z, roll ? p.phys.heading : null);
   const ctx = $('minimap-canvas').getContext('2d');
   // local yellow flags: the marshal sector in yellow (BUILD 124)
   if (G.yellows && G.yellows.length) {
@@ -6519,5 +6627,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 132';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 133';
 })();
