@@ -1724,7 +1724,11 @@ function startSession() {
           // BUILD 114: the pit wall's character — aggressive teams like softs
           const ag = typeof teamAggr === 'function' ? teamAggr(d.team) : 0.5;
           const pS = 0.25 + 0.3 * ag;
-          const start = r < pS ? 'soft' : r < pS + 0.42 ? 'medium' : 'hard';
+          let start = r < pS ? 'soft' : r < pS + 0.42 ? 'medium' : 'hard';
+          // BUILD 134: no mandatory stop (20 laps or fewer): start on whatever
+          // is quickest over this distance without stopping. A near-tie goes
+          // to the team's character (aggressive pit walls take the softer).
+          if (!(G.raceLaps > 20)) { const sh = shortRaceStart(); start = sh.alt && ag > 0.5 ? sh.alt : sh.best; }
           car.phys.setTyre(start);
           const others = ['soft','medium','hard'].filter(n => n !== start);
           car.pitCompound = others[Math.floor(Math.random()*others.length)];
@@ -2078,7 +2082,12 @@ function showTyrePicker(mode) {
   if (race) {
     const rec = recommendedStops();
     tpStops = rec;
-    $('tp-rec').textContent = 'RECOMMENDED HERE: ' + (rec === 0 ? 'NO STOP' : rec + (rec > 1 ? ' STOPS' : ' STOP'))
+    // BUILD 134: short dry race — pre-select the quickest tyre for the distance
+    let bestStart = '';
+    if (!(G.raceLaps > 20) && !wetStart && typeof shortRaceStart === 'function') {
+      const b = shortRaceStart().best; tpStart = b; bestStart = ' · BEST START: ' + b.toUpperCase();
+    }
+    $('tp-rec').textContent = 'RECOMMENDED HERE: ' + (rec === 0 ? 'NO STOP' : rec + (rec > 1 ? ' STOPS' : ' STOP')) + bestStart
       + (sc === 'incoming' && !wet ? ' · RAIN DUE ~LAP ' + G.weather.arriveLap + ' — PLAN INTERS/WETS FOR A STOP' : '')
       + (sc === 'drying' && wet ? ' · TRACK DRYING — PLAN SLICKS FOR A STOP' : '');
     document.querySelector('#tp-strat-row [data-stops="0"]').classList.toggle('hidden', G.raceLaps > 20);
@@ -5037,6 +5046,22 @@ function suggestBoxTyre(c) {
   return (boxMustChange(c) && slick === c.phys.compound) ? (slick === 'hard' ? 'medium' : 'hard') : slick;
 }
 
+// BUILD 134: races with no mandatory stop (20 laps or fewer) — the dry tyre
+// that's quickest over the whole distance without stopping: the highest
+// average grip from the game's own wear model at this race's wear rate. In a
+// 5-lap race that's the soft almost everywhere; from ~8 laps the medium or
+// hard often wins. `alt` = a softer tyre within 0.15% grip (a near-tie).
+function shortRaceStart(laps) {
+  laps = laps || G.raceLaps || 5;
+  const lapKm = (G.track ? G.track.length : 5000) / 1000, sc = (typeof TYRE_WEAR_SCALE !== 'undefined' ? TYRE_WEAR_SCALE : 1);
+  const avg = n => { const cw = COMPOUNDS[n]; let s = 0; for (let k = 0; k < laps; k++) s += Math.max(0.90, cw.grip - cw.wearPerKm * sc * lapKm * (k + 0.5)); return s / laps; };
+  const g = { soft: avg('soft'), medium: avg('medium'), hard: avg('hard') };
+  const best = ['soft', 'medium', 'hard'].reduce((a, b) => g[b] > g[a] ? b : a);
+  const softer = best === 'hard' ? 'medium' : best === 'medium' ? 'soft' : null;
+  const alt = softer && g[best] - g[softer] < 0.0015 ? softer : null;
+  return { best, alt, grip: g };
+}
+
 // BUILD 108: AI tyre strategy from how long each compound really lasts on
 // this track. Laps until a compound has lost ~0.08 grip (a clear pace drop —
 // ~3 s/lap), from its wear rate, this race's wear scale and the lap length.
@@ -6920,5 +6945,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 134';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 135';
 })();

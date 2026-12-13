@@ -446,8 +446,10 @@ function _scWheel(grp, put, m, gy, R, cabins, rimCol, night) {
 function _scStand(grp, put, m, gy, M) {
   const len = m.len || 80;
   const frame = M(0xa0a7b4, { roughness: 0.5, metalness: 0.35 }), roofM = M(0xe9ecef, { roughness: 0.4, metalness: 0.3 });
-  const crowd = new THREE.MeshStandardMaterial({ map: crowdTex(), roughness: 0.9 });
-  crowd.map.wrapS = THREE.RepeatWrapping; crowd.map.repeat.set(len / 12, 1);
+  const crowd = new THREE.MeshStandardMaterial({ map: crowdTex(len | 0), roughness: 0.9 });
+  // (BUILD 135: the crowd texture is one row of people, ~0.55 m each — tile it
+  // along the stand and up the 16 m rake, ~0.95 m a row)
+  crowd.map.wrapS = crowd.map.wrapT = THREE.RepeatWrapping; crowd.map.repeat.set(len / 13, 17);
   const g = new THREE.Group();
   // toward the track = opposite of the side we're on
   const tx = (m.side > 0 ? 1 : -1) * Math.cos(m.h), tz = -(m.side > 0 ? 1 : -1) * Math.sin(m.h);

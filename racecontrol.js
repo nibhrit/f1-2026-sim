@@ -625,7 +625,10 @@ function rcScStep(G, dt) {
         else rcSay('sc_lights', rcPick(['Lights are out on the safety car. Leader controls the pace, stay sharp.', 'Safety car lights out. Watch the leader, be ready.']));
       }
     }
-    if (rc.scInT > 3 && crossed) {
+    // (BUILD 135: watchdog — if the safety car hasn't made the pit entry a
+    // full slow lap after "in this lap" (held up behind a stranded car, say),
+    // it pulls off anyway; the race used to stay neutralised for good)
+    if (rc.scInT > 3 && (crossed || rc.scInT > 240)) {
       rcScRemove(G);
       rc.mode = 'restart'; rc.timer = 0;
       if (rc.goAt == null) { rc.goDist = 25 + Math.random() * 150; rc.goAt = (Math.floor((lead ? lead.phys.totalDist : 0) / L) + 1) * L - rc.goDist; rc.hangPace = 0.45; rc.lightsOut = true; }
