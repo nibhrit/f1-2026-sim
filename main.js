@@ -407,7 +407,7 @@ const $ = id => document.getElementById(id);
 const screens = {
   main: $('screen-main'), track: $('screen-track'), raceopts: $('screen-raceopts'), team: $('screen-team'),
   opponent: $('screen-opponent'), results: $('screen-results'), pause: $('screen-pause'),
-  standings: $('screen-standings'), seasons: $('screen-seasons'),
+  standings: $('screen-standings'), seasons: $('screen-seasons'), garage: $('screen-garage'),
 };
 const hud = $('hud');
 const banner = $('msg-banner');
@@ -453,12 +453,16 @@ function hexOf(c) { return '#' + c.toString(16).padStart(6, '0'); }
 function helmetAvatar(cv, d) {
   const t = TEAMS[d.team], ctx = cv.getContext('2d'), W = cv.width, H = cv.height;
   ctx.clearRect(0, 0, W, H);
-  // helmet shell, side-on: team colour with an accent stripe, dark visor
+  // helmet shell, side-on — the same design the car's driver wears (BUILD 134:
+  // the second driver runs the colours the other way round)
+  const L = typeof _liv === 'function' ? _liv(d.team) : { base: t.color, acc: t.accent };
+  const mate = DRIVERS.filter(x => x.team === d.team).indexOf(d);
+  const shell = mate === 1 ? L.acc : L.base, stripe = mate === 1 ? L.base : L.acc;
   ctx.save(); ctx.translate(W / 2, H / 2 + 4);
-  ctx.fillStyle = hexOf(t.color);
+  ctx.fillStyle = hexOf(shell);
   ctx.beginPath(); ctx.ellipse(0, 0, W * 0.40, H * 0.36, 0, Math.PI * 0.95, Math.PI * 2.25); ctx.closePath(); ctx.fill();
-  ctx.fillStyle = hexOf(t.color); ctx.fillRect(-W * 0.40, -2, W * 0.70, H * 0.22);
-  ctx.strokeStyle = hexOf(t.accent); ctx.lineWidth = W * 0.07;
+  ctx.fillStyle = hexOf(shell); ctx.fillRect(-W * 0.40, -2, W * 0.70, H * 0.22);
+  ctx.strokeStyle = hexOf(stripe); ctx.lineWidth = W * 0.07;
   ctx.beginPath(); ctx.ellipse(0, 0, W * 0.30, H * 0.26, 0, Math.PI * 1.05, Math.PI * 1.75); ctx.stroke();
   ctx.fillStyle = '#0d1018';
   ctx.beginPath(); ctx.moveTo(W * 0.05, -H * 0.10); ctx.lineTo(W * 0.40, -H * 0.06); ctx.lineTo(W * 0.38, H * 0.10); ctx.lineTo(W * 0.02, H * 0.08); ctx.closePath(); ctx.fill();
@@ -487,7 +491,8 @@ function teamPreview(teamKey) {
     }
     if (TS.team !== teamKey) {
       if (TS.car) { TS.scene.remove(TS.car); }
-      TS.car = buildF1Car(teamKey, { helmet: TEAMS[teamKey].accent });
+      const tDrv = DRIVERS.find(d => d.team === teamKey && d.player) || DRIVERS.find(d => d.team === teamKey);
+      TS.car = buildF1Car(teamKey, { helmet: TEAMS[teamKey].accent, driver: tDrv });
       TS.scene.add(TS.car); TS.team = teamKey;
     }
     cancelAnimationFrame(TS.raf);
@@ -1030,6 +1035,9 @@ function togglePause() {
     // a race in progress: offer to stop and take the result as it stands
     const showEndRace = G.mode === 'race' && G.raceStarted && G.player && !G.player.finished && !G.player.retired;
     $('btn-endrace').classList.toggle('hidden', !showEndRace);
+    // BUILD 134: practice / qualifying — stuck or damaged? back to the garage
+    const showRec = (G.mode === 'practice' || G.mode === 'qualify') && G.raceStarted && G.player && !G.player.pitState && !G.qualiFlag;
+    $('btn-recover').classList.toggle('hidden', !showRec);
     syncDiffUI();
     showScreen('pause');
   } else if (G.state === 'paused') {
@@ -1076,12 +1084,37 @@ function disposeGroup(grp) {
   });
 }
 
+// BUILD 134: roll a car's wheels at `speed` (m/s). Above ~30 km/h the real
+// rate strobes (marks jump further than their own spacing each frame and look
+// frozen), so the drawn spin is capped at a rate the eye can follow and the
+// faces swap to smeared, then streaked looks (carmodel.js sidewallTex) — how a
+// camera sees a fast wheel. `st` keeps the angle/look between frames.
+function spinWheels(st, mesh, speed, dt) {
+  const omega = speed / 0.355, aw = Math.abs(omega);
+  const visRate = Math.sign(omega) * (aw < 24 ? aw : Math.min(32, 24 + (aw - 24) * 0.06));
+  st._wAng = ((st._wAng || 0) + visRate * dt) % (Math.PI * 2);
+  const w = mesh.userData.wheels;
+  const lvl = aw < 24 ? 0 : aw < 60 ? 1 : 2;
+  const swap = st._wLvl !== lvl; st._wLvl = lvl;
+  [w.fl, w.fr, w.rl, w.rr].forEach(wh => {
+    wh.children.forEach((ch, ci) => { if (ci < 2) ch.rotation.x = st._wAng; });
+    const ring = wh.userData.ring, u = wh.userData;
+    if (ring) ring.rotation.z = st._wAng * (u.outer || 1);
+    if (swap) {
+      if (ring && ring.userData.maps) { ring.material.map = ring.userData.maps[lvl]; ring.material.needsUpdate = true; }
+      if (u.tyre && u.tyreMats) u.tyre.material = u.tyreMats[lvl ? 1 : 0];
+      if (u.cover && u.coverMats) u.cover.material = u.coverMats[lvl ? 1 : 0];
+    }
+  });
+}
+
 function makeCar(driver, track) {
   // only the player's car needs a steering wheel and hands — nobody ever
   // sits in anyone else's cockpit
   const mesh = buildF1Car(driver.team, {
     helmet: driver.player ? (TEAMS[driver.team].accent || 0xe10600) : 0xdddddd,
     cockpit: !!driver.player,
+    driver,                                    // BUILD 134: helmet design + race numbers
   });
   scene.add(mesh);
   const phys = new CarPhysics(track);
@@ -2419,6 +2452,12 @@ function skipQualify() {
       val: r.me ? 'SKIPPED · est. ' + (est ? fmtTime(est) : '—') : fmtTime(r.time) + (r.tyre ? tyreTag(r.tyre) : ''),
     })), 'Start Race');
 }
+
+$('btn-recover').addEventListener('click', () => {
+  if (!(G.mode === 'practice' || G.mode === 'qualify') || !G.player) return;
+  G.player._recoverReq = true;
+  togglePause();
+});
 
 $('btn-skipq').addEventListener('click', () => {
   if (!(G.weekend && G.mode === 'qualify')) return;
@@ -3936,6 +3975,219 @@ $('ps-back').addEventListener('click', () => {
   if (PS.from === 'standings') showStandings(); else showScreen('main');
 });
 $('btn-past-seasons').addEventListener('click', () => showPastSeasons('main'));
+
+// ---------- BUILD 134: garage ----------
+// Every car on a turntable in a lit studio: drag to orbit, scroll / pinch to
+// zoom, view presets (front, side, rear, top, cockpit, wheel), browse the
+// teams and both drivers, roll the wheels slow or fast, open the DRS, change
+// tyres. Its own canvas and renderer (antialiased), drawn only while open —
+// the game's own render loop stands down meanwhile.
+const GR = { r: null, on: false, raf: 0, team: null, drv: null, car: null, spin: true, roll: 0, drs: false, tyre: 'soft',
+  yaw: 0, th: 0.75, ph: 1.18, rad: 7.4, tgt: null, want: null, view: 'front', drag: null, pts: new Map(), pinch: 0 };
+const GR_VIEWS = {
+  front:   { th: 0.75, ph: 1.18, rad: 7.4, t: [0, 0.55, 0.1] },
+  side:    { th: Math.PI / 2, ph: 1.47, rad: 7.6, t: [0, 0.55, 0] },
+  rear:    { th: 2.55, ph: 1.20, rad: 7.0, t: [0, 0.60, -0.4] },
+  top:     { th: 0.0001, ph: 0.10, rad: 9.0, t: [0, 0.3, 0] },
+  cockpit: { th: 3.0, ph: 0.92, rad: 2.3, t: [0, 0.78, 0.35], still: true },
+  wheel:   { th: 1.15, ph: 1.40, rad: 2.0, t: [0.80, 0.36, 1.80], still: true },
+};
+function garageEnv(r) {
+  // studio reflections: dark room, bright softboxes overhead, a horizon strip
+  const cv = document.createElement('canvas'); cv.width = 1024; cv.height = 512;
+  const c = cv.getContext('2d');
+  const g = c.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0, '#20263a'); g.addColorStop(0.5, '#0d1018'); g.addColorStop(1, '#040506');
+  c.fillStyle = g; c.fillRect(0, 0, 1024, 512);
+  c.fillStyle = '#ffffff';
+  for (let i = 0; i < 4; i++) c.fillRect(70 + i * 250, 34, 160, 30);
+  c.fillStyle = 'rgba(255,255,255,0.75)'; c.fillRect(0, 214, 1024, 8);
+  c.fillStyle = 'rgba(150,185,255,0.45)'; c.fillRect(250, 110, 50, 150); c.fillRect(760, 110, 50, 150);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.mapping = THREE.EquirectangularReflectionMapping; tex.encoding = THREE.sRGBEncoding;
+  const pm = new THREE.PMREMGenerator(r), rt = pm.fromEquirectangular(tex);
+  pm.dispose(); tex.dispose();
+  return rt;
+}
+function garageBuild() {
+  const cv = $('garage-canvas');
+  const r = GR.r = new THREE.WebGLRenderer({ canvas: cv, antialias: true });
+  r.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  r.outputEncoding = THREE.sRGBEncoding; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.15;
+  r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFSoftShadowMap;
+  const sc = GR.scene = new THREE.Scene();
+  sc.background = new THREE.Color(0x06080d);
+  sc.fog = new THREE.Fog(0x06080d, 16, 34);
+  GR.envRT = garageEnv(r); sc.environment = GR.envRT.texture;
+  sc.add(new THREE.HemisphereLight(0xc8d6ff, 0x0c0e14, 0.5));
+  const key = new THREE.SpotLight(0xffffff, 2.4, 30, 0.62, 0.55, 1);
+  key.position.set(4.5, 8.5, 5.5); key.castShadow = true; key.shadow.mapSize.set(2048, 2048); key.shadow.bias = -0.0004;
+  sc.add(key); sc.add(key.target);
+  const rim = new THREE.DirectionalLight(0x9db8ff, 0.8); rim.position.set(-6, 4, -6); sc.add(rim);
+  const fill = new THREE.DirectionalLight(0xfff2e0, 0.35); fill.position.set(-5, 3, 6); sc.add(fill);
+  // polished floor, turntable with a lit edge, curved wall with light strips
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 72), new THREE.MeshStandardMaterial({ color: 0x040506, roughness: 0.6, metalness: 0.0, envMapIntensity: 0.35 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; sc.add(floor);
+  const table = GR.table = new THREE.Mesh(new THREE.CylinderGeometry(3.7, 3.8, 0.06, 96), new THREE.MeshStandardMaterial({ color: 0x0a0b0e, roughness: 0.45, metalness: 0.3, envMapIntensity: 0.5 }));
+  table.position.y = 0.03; table.receiveShadow = true; sc.add(table);
+  GR.edgeM = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const edge = new THREE.Mesh(new THREE.TorusGeometry(3.74, 0.018, 6, 128), GR.edgeM);
+  edge.rotation.x = Math.PI / 2; edge.position.y = 0.062; sc.add(edge);
+  const wall = new THREE.Mesh(new THREE.CylinderGeometry(15, 15, 8, 72, 1, true), new THREE.MeshStandardMaterial({ color: 0x0f1117, roughness: 0.85, side: THREE.BackSide }));
+  wall.position.y = 4; sc.add(wall);
+  GR.stripM = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  for (let i = 0; i < 12; i++) {
+    const a = i / 12 * Math.PI * 2, s = new THREE.Mesh(new THREE.BoxGeometry(0.14, 4.6, 0.14), GR.stripM);
+    s.position.set(Math.sin(a) * 14.6, 3.2, Math.cos(a) * 14.6); sc.add(s);
+  }
+  const panM = new THREE.MeshBasicMaterial({ color: 0xf2f5ff, side: THREE.DoubleSide });
+  for (const z of [-2, 0, 2]) { const p = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 0.5), panM); p.rotation.x = Math.PI / 2; p.position.set(0, 6.8, z); sc.add(p); }
+  GR.cam = new THREE.PerspectiveCamera(36, 1, 0.05, 90);
+  GR.tgt = new THREE.Vector3(0, 0.55, 0.1);
+  garageInput(cv);
+}
+function garageLoadCar() {
+  if (GR.car) { GR.scene.remove(GR.car); disposeGroup(GR.car); }
+  const car = GR.car = buildF1Car(GR.team, { driver: GR.drv, helmet: TEAMS[GR.team].accent, cockpit: true });
+  if (car.userData.blobShadow) car.userData.blobShadow.visible = false;     // real shadows here
+  (car.userData.lodDetail || []).forEach(o => { o.visible = true; });
+  GR.scene.add(car);
+  GR._wLvl = null;
+  garageTyre(GR.tyre, true);
+  const t = TEAMS[GR.team];
+  GR.stripM.color.setHex(t.color); GR.edgeM.color.setHex(t.accent);
+  garageUI();
+}
+function garageTyre(name, quiet) {
+  GR.tyre = name;
+  const col = (COMPOUNDS[name] || {}).color;
+  if (GR.car && col != null) (GR.car.userData.tyreRings || []).forEach(m => m.color.setHex(col));
+  if (!quiet) garageUI();
+}
+function garageUI() {
+  const t = TEAMS[GR.team], d = GR.drv, hex = '#' + t.color.toString(16).padStart(6, '0');
+  $('gr-sw').style.background = hex;
+  $('gr-team').textContent = t.name.toUpperCase();
+  const num = (typeof CAR_NUMBERS !== 'undefined' && CAR_NUMBERS[d.id] != null) ? '#' + CAR_NUMBERS[d.id] + '  ' : '';
+  $('gr-driver').innerHTML = num + d.name + (d.player ? '  <b>· YOUR SEAT</b>' : '');
+  const order = teamOrder(), i = order.indexOf(GR.team);
+  $('gr-tname').textContent = (i + 1) + ' / ' + order.length;
+  $('gr-spin').textContent = 'Turntable: ' + (GR.spin ? 'On' : 'Off');
+  $('gr-roll').textContent = 'Wheels: ' + ['Still', 'Rolling', 'Flat out'][GR.roll];
+  $('gr-drs').textContent = 'DRS: ' + (GR.drs ? 'Open' : 'Closed');
+  $('gr-tyre').textContent = 'Tyres: ' + ({ soft: 'Soft', medium: 'Medium', hard: 'Hard', inter: 'Inter', wet: 'Wet' })[GR.tyre];
+  document.querySelectorAll('#gr-bar [data-gv]').forEach(b => b.classList.toggle('selected', b.dataset.gv === GR.view));
+  const mate = DRIVERS.find(x => x.team === GR.team && x !== d);
+  $('gr-mate').textContent = mate ? 'Driver: ' + mate.id : 'Team-mate';
+}
+function garageView(name, snap) {
+  const v = GR_VIEWS[name] || GR_VIEWS.front;
+  GR.view = name;
+  // a narrow (portrait) window needs the camera further back to fit the car
+  const asp = (window.innerWidth || 16) / Math.max(1, window.innerHeight || 9);
+  const fit = v.still ? Math.max(1, 1.2 / asp) : Math.max(1, 1.55 / asp);
+  GR.want = { th: v.th, ph: v.ph, rad: v.rad * fit, t: new THREE.Vector3(v.t[0], v.t[1], v.t[2]) };
+  if (v.still) GR.spin = false;
+  if (snap) { GR.th = v.th; GR.ph = v.ph; GR.rad = GR.want.rad; GR.tgt.copy(GR.want.t); }
+  if (GR.car && GR.car.userData.cockpitRig) GR.car.userData.cockpitRig.visible = name === 'cockpit';
+  garageUI();
+}
+function garageInput(cv) {
+  const stopAuto = () => { if (GR.spin) { GR.spin = false; garageUI(); } GR.view = null; GR.want = null; garageUI(); };
+  cv.addEventListener('pointerdown', e => {
+    GR.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+    if (GR.pts.size === 2) { const [a, b] = [...GR.pts.values()]; GR.pinch = Math.hypot(a.x - b.x, a.y - b.y); }
+  });
+  cv.addEventListener('pointermove', e => {
+    if (GR.want && GR.pts.size) GR.want = null;
+    const p = GR.pts.get(e.pointerId); if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    if (GR.pts.size === 1) {
+      if (Math.abs(dx) + Math.abs(dy) > 0) stopAuto();
+      GR.th -= dx * 0.008; GR.ph = Math.max(0.08, Math.min(1.52, GR.ph - dy * 0.006));
+    } else if (GR.pts.size === 2) {
+      const [a, b] = [...GR.pts.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (GR.pinch > 0) { GR.rad = Math.max(1.6, Math.min(14, GR.rad * GR.pinch / Math.max(1, d))); stopAuto(); }
+      GR.pinch = d;
+    }
+  });
+  const up = e => { GR.pts.delete(e.pointerId); if (GR.pts.size < 2) GR.pinch = 0; };
+  cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up); cv.addEventListener('pointerleave', up);
+  cv.addEventListener('wheel', e => { e.preventDefault(); GR.rad = Math.max(1.6, Math.min(14, GR.rad * (1 + Math.sign(e.deltaY) * 0.08))); stopAuto(); }, { passive: false });
+  cv.addEventListener('dblclick', () => { GR.spin = true; garageView('front'); });
+}
+function garageTick(now) {
+  if (!GR.on) return;
+  GR.raf = requestAnimationFrame(garageTick);
+  const dt = Math.min(0.05, Math.max(0, (now - (GR.last || now)) / 1000)); GR.last = now;
+  const r = GR.r, cv = r.domElement, w = cv.clientWidth, h = cv.clientHeight;
+  if (w && h && (GR._w !== w || GR._h !== h)) { GR._w = w; GR._h = h; r.setSize(w, h, false); GR.cam.aspect = w / h; GR.cam.updateProjectionMatrix(); }
+  // turntable (the views that look at one detail bring the car square on)
+  if (GR.spin) GR.yaw += dt * 0.32;
+  else if (GR.view && GR_VIEWS[GR.view] && GR_VIEWS[GR.view].still) { let d = -GR.yaw % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; GR.yaw += d * Math.min(1, dt * 4); }
+  GR.car.rotation.y = GR.yaw; GR.table.rotation.y = GR.yaw;
+  // ease toward the chosen view
+  if (GR.want) {
+    const k = Math.min(1, dt * 3.5);
+    let dth = GR.want.th - GR.th; dth = Math.atan2(Math.sin(dth), Math.cos(dth));
+    GR.th += dth * k; GR.ph += (GR.want.ph - GR.ph) * k; GR.rad += (GR.want.rad - GR.rad) * k; GR.tgt.lerp(GR.want.t, k);
+  }
+  // wheels, DRS, a touch of steering lock when parked (looks like a car posed for photos)
+  spinWheels(GR, GR.car, [0, 7, 80][GR.roll], dt);
+  const ww = GR.car.userData.wheels, lock = GR.roll ? 0 : 0.22;
+  ww.fl.rotation.y += (lock - ww.fl.rotation.y) * Math.min(1, dt * 4); ww.fr.rotation.y = ww.fl.rotation.y;
+  const f = GR.car.userData.drsFlap; if (f) f.rotation.x += ((GR.drs ? -0.5 : 0) - f.rotation.x) * Math.min(1, dt * 8);
+  const sp = Math.sin(GR.ph);
+  GR.cam.position.set(GR.tgt.x + GR.rad * sp * Math.sin(GR.th), Math.max(0.12, GR.tgt.y + GR.rad * Math.cos(GR.ph)), GR.tgt.z + GR.rad * sp * Math.cos(GR.th));
+  GR.cam.lookAt(GR.tgt);
+  r.render(GR.scene, GR.cam);
+}
+function openGarage() {
+  try { if (!GR.r) garageBuild(); } catch (e) { return; }
+  const me = playerDriver();
+  GR.team = me.team; GR.drv = me; GR.spin = true; GR.roll = 0; GR.drs = false; GR.yaw = 0.0;
+  try { garageLoadCar(); } catch (e) { return; }
+  garageView('front', true);
+  showScreen('garage'); GR.on = true; GR.last = 0;
+  cancelAnimationFrame(GR.raf); GR.raf = requestAnimationFrame(garageTick);
+}
+function closeGarage() {
+  GR.on = false; cancelAnimationFrame(GR.raf);
+  showScreen('main');
+}
+function garageTeam(step) {
+  const order = teamOrder(); let i = order.indexOf(GR.team);
+  i = (i + step + order.length) % order.length;
+  GR.team = order[i];
+  GR.drv = DRIVERS.find(d => d.team === GR.team && d.player) || DRIVERS.find(d => d.team === GR.team);
+  garageLoadCar();
+  if (GR.view === 'cockpit' && GR.car.userData.cockpitRig) GR.car.userData.cockpitRig.visible = true;
+}
+$('btn-garage').addEventListener('click', openGarage);
+$('gr-back').addEventListener('click', closeGarage);
+$('gr-prev').addEventListener('click', () => garageTeam(-1));
+$('gr-next').addEventListener('click', () => garageTeam(1));
+$('gr-mate').addEventListener('click', () => {
+  const mate = DRIVERS.find(x => x.team === GR.team && x !== GR.drv); if (!mate) return;
+  GR.drv = mate; garageLoadCar();
+  if (GR.view === 'cockpit' && GR.car.userData.cockpitRig) GR.car.userData.cockpitRig.visible = true;
+});
+$('gr-spin').addEventListener('click', () => { GR.spin = !GR.spin; if (GR.spin && GR.view && GR_VIEWS[GR.view].still) GR.view = null; garageUI(); });
+$('gr-roll').addEventListener('click', () => { GR.roll = (GR.roll + 1) % 3; garageUI(); });
+$('gr-drs').addEventListener('click', () => { GR.drs = !GR.drs; garageUI(); });
+$('gr-tyre').addEventListener('click', () => {
+  const seq = ['soft', 'medium', 'hard', 'inter', 'wet'];
+  garageTyre(seq[(seq.indexOf(GR.tyre) + 1) % seq.length]);
+});
+document.querySelectorAll('#gr-bar [data-gv]').forEach(b => b.addEventListener('click', () => garageView(b.dataset.gv)));
+window.addEventListener('keydown', e => {
+  if (!GR.on) return;
+  if (e.code === 'Escape') closeGarage();
+  else if (e.code === 'ArrowLeft') garageTeam(-1);
+  else if (e.code === 'ArrowRight') garageTeam(1);
+});
 $('btn-st-past').addEventListener('click', () => showPastSeasons('standings'));
 // restore any saved season at boot
 {
@@ -5561,7 +5813,7 @@ function frame(now) {
   if (G.state !== 'driving') {
     if (rainMesh) rainMesh.visible = false;
     AUDIO.update(null, rawDt, null, false); // silence engine on pause/menu/results
-    renderer.render(scene, camera);
+    if (!GR.on) renderer.render(scene, camera);   // (the garage draws itself)
     return;
   }
 
@@ -5632,20 +5884,10 @@ function frame(now) {
     else { c._visP += (poseTmp.pitch - c._visP) * kE; c._visR += (poseTmp.roll - c._visR) * kE; }
     c.mesh.rotation.x = c._visP;
     c.mesh.rotation.z = c._visR;
-    // Wheels roll at the real rate (speed / radius, per real frame time). They
-    // used to step a fixed angle per frame, which at racing speed aliased into a
-    // wheel that looked frozen. The sidewall band carries marks so the roll is
-    // visible at low speed, and swaps to a motion-blurred band once the marks
-    // would strobe (like the F1 games do).
-    const omega = p.speed / 0.355;
-    c._wAng = ((c._wAng || 0) + omega * rawDt) % (Math.PI * 2);
+    // wheels: real rate at low speed, capped + smeared/streaked above ~30 km/h
+    // (see spinWheels — BUILD 134)
+    spinWheels(c, c.mesh, p.speed, rawDt);
     const w = c.mesh.userData.wheels;
-    const blur = Math.abs(omega) > 40;
-    [w.fl,w.fr,w.rl,w.rr].forEach(wh => {
-      wh.children.forEach((ch,ci) => { if (ci<2) ch.rotation.x = c._wAng; });
-      const ring = wh.userData.ring;
-      if (ring) { ring.rotation.z = c._wAng * (wh.userData.outer || 1); if (ring.userData.blurMap && ring.material.map !== (blur ? ring.userData.blurMap : ring.userData.markMap)) { ring.material.map = blur ? ring.userData.blurMap : ring.userData.markMap; ring.material.needsUpdate = true; } }
-    });
     w.fl.rotation.y = p.steer*0.35; w.fr.rotation.y = p.steer*0.35;
     // sidewall band shows the compound actually fitted (updates after a stop)
     if (c._ringComp !== p.compound && c.mesh.userData.tyreRings) {
@@ -6221,6 +6463,56 @@ function updateDRS() {
   }
 }
 
+// BUILD 134: practice and qualifying — a wrecked car goes back to the garage.
+// A big shunt (chassis "dead") used to leave you sat in the wreck for good:
+// the car is now recovered after a moment, appears in its pit box fully
+// repaired on a fresh set of the same compound, and the crew sends it out.
+// The lap it happened on is deleted; the session clock keeps running.
+// (Also on the pause menu: "Back to the pits" for when you're stuck.)
+function checkSessionRecovery() {
+  const c = G.player;
+  if (!c || G.state !== 'driving' || !(G.mode === 'practice' || G.mode === 'qualify')) return;
+  const p = c.phys;
+  if (c.pitState || c.finished) { c._wreckT = null; return; }
+  if (c._recoverReq) { c._recoverReq = false; recoverToPits(c, 'BACK TO THE PITS'); return; }
+  if (!p.dead) { c._wreckT = null; return; }
+  if (c._wreckT == null) {
+    c._wreckT = G.simTime;
+    showBanner('BIG ONE — RECOVERING THE CAR', 2.4, '#ff8a85');
+  }
+  if (G.simTime - c._wreckT > 2.6) {
+    c._wreckT = null;
+    // chequered flag already out in qualifying: that was your last lap
+    if (G.mode === 'qualify' && G.qualiFlag && typeof endQualify === 'function') { endQualify(); return; }
+    recoverToPits(c, 'CAR REPAIRED');
+  }
+}
+function recoverToPits(c, why) {
+  const p = c.phys, t = G.track, g = pitLaneGeom(t);
+  const boxS = (g.boxS && g.boxS[c.driver.team] != null) ? g.boxS[c.driver.team] : g.sBox;
+  const k = t.idxAtDist((g.entryStart + boxS) % t.length);
+  const pos = t.posAt(k, -g.workOff);
+  p.x = pos.x; p.z = pos.z; p.heading = Math.atan2(t.tx[k], t.tz[k]);
+  p.trackIdx = k; p._syncProgress(true);
+  p.speed = 0; p.vLatDrift = 0; p.locked = false; p.steer = 0;
+  if (c._prev) { c._prev.x = p.x; c._prev.z = p.z; c._prev.h = p.heading; }   // no interpolated streak across the map
+  // full repair + a fresh set of the same tyres
+  p.dead = false; p.dmgWing = 0; p.dmgFloor = 0; p.puncture = 0;
+  p.setTyre(p.compound);
+  c.retireReason = null;
+  // the crew holds it in the box for a few seconds, then the pit machine
+  // drives it out down the lane as after any stop
+  c.pitState = 'stopped'; c.pitArmed = true; c.pitArmLap = null; c.boxCall = null;
+  c.pitTimer = 4; c.penHold = 0; c.driveThrough = false;
+  c.pitStopStart = G.simTime; c.pitLaneStart = G.simTime;
+  p.inPit = true;
+  G.pitGame = null;
+  c.lapInvalid = true;                         // the lap it happened on doesn't count
+  if (c.mesh) { c.mesh.position.set(p.x, c.mesh.position.y, p.z); c.mesh.rotation.y = p.heading; }
+  camHead = null;
+  showBanner(why + ' — IN THE BOX', 2.6, '#2ecc71');
+}
+
 // A car whose chassis has failed is out. Park it, tell the stewards' ticker,
 // and let the classification treat it as a non-finisher.
 function checkRetirements() {
@@ -6338,6 +6630,7 @@ function stepSim(dt) {
   updateSlipstream();
   updateDRS();
   checkRetirements();
+  checkSessionRecovery();
   if (started && typeof rcStep === 'function') rcStep(G, dt);
   if (started) dtWatch();
   updateBlueFlags(dt);
@@ -6627,5 +6920,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 133';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 134';
 })();

@@ -513,6 +513,36 @@
   #controls-hint kbd { font-family:inherit; font-size:10px; font-weight:700; min-width:18px; padding:0 4px; line-height:15px; text-align:center;
     color:#0a0d16; background:#e9edf6; border-radius:3px; box-shadow:0 2px 0 #8d97ad; margin-right:2px; }
 
+  /* ================= BUILD 134: garage ================= */
+  #screen-garage { background:#05060a; padding:0; justify-content:flex-start; }
+  #garage-canvas { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:grab; }
+  #garage-canvas:active { cursor:grabbing; }
+  #gr-top { position:absolute; left:28px; top:20px; pointer-events:none; text-align:left; }
+  #gr-title { font-size:34px; font-weight:900; font-style:italic; letter-spacing:4px; line-height:1;
+    background:linear-gradient(90deg,#3671c6,#ffd12e,#e10600); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; }
+  #gr-car { display:flex; align-items:center; gap:8px; margin-top:8px; font-size:16px; font-weight:800; letter-spacing:2px; color:#eef3ff; }
+  #gr-sw { width:5px; height:18px; border-radius:2px; display:inline-block; }
+  #gr-driver { margin-top:4px; font-size:13px; letter-spacing:1.5px; color:#9fb0d0; }
+  #gr-driver b { color:#ffd12e; font-weight:800; }
+  #gr-teams { position:absolute; right:28px; top:22px; display:flex; align-items:center; gap:10px; }
+  #gr-teams .btn { padding:6px 14px; font-size:20px; line-height:1; }
+  #gr-tname { min-width:150px; text-align:center; font-size:12px; letter-spacing:2px; color:#cdd8f0; font-weight:700; }
+  #gr-bar { position:absolute; left:50%; bottom:20px; transform:translateX(-50%); display:flex; flex-direction:column; gap:8px; align-items:center;
+    background:rgba(8,12,24,.78); border:1px solid rgba(80,110,170,.3); padding:10px 14px; border-radius:10px; max-width:94vw; }
+  .gr-group { display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:center; }
+  .gr-group .btn.small { padding:7px 12px; font-size:12px; letter-spacing:1px; }
+  .gr-group .btn.small.selected { background:#2b5bb8; border-color:#6fa0ff; }
+  .gr-k { font-size:10px; letter-spacing:2px; color:#7d8db0; margin-right:4px; font-weight:700; }
+  #gr-hint { position:absolute; left:50%; top:22px; transform:translateX(-50%); font-size:11px; letter-spacing:1px; color:#7d8db0; pointer-events:none; white-space:nowrap; }
+  #gr-back { position:absolute; left:28px; bottom:22px; margin:0; }
+  body.short #gr-title { font-size:24px; }
+  body.short #gr-bar { bottom:8px; padding:6px 10px; gap:5px; }
+  body.short .gr-group .btn.small { padding:5px 9px; font-size:11px; }
+  body.short #gr-hint { display:none; }
+  body.short #gr-back { bottom:auto; top:70px; left:20px; }
+  body.touch #gr-hint { display:none; }
+  @media (max-width: 980px) { #gr-hint { display:none; } }
+
   /* ================= TOUCH DEVICES (body.touch, set by touch.js) ================= */
   body.touch, body.touch * { -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
   body.touch input, body.touch textarea { -webkit-user-select:auto; user-select:auto; }
@@ -626,7 +656,7 @@
     <button class="btn" data-mode="qualify">Qualify</button>
     <button class="btn" data-mode="race">Race</button>
     <button class="btn accent" data-mode="gp">Grand Prix Weekend</button>
-    <div class="menu-pair"><button class="btn" data-mode="season">Season</button><button class="btn" id="btn-past-seasons" title="Every season you've raced: qualifying and race results for each round">Past Seasons</button></div>
+    <div class="menu-pair"><button class="btn" data-mode="season">Season</button><button class="btn" id="btn-past-seasons" title="Every season you've raced: qualifying and race results for each round">Past Seasons</button><button class="btn" id="btn-garage" title="See the cars up close: turn them round, zoom in, spin the wheels">Garage</button></div>
     <div style="margin-top:10px;">
       <div style="font-size:11px; letter-spacing:2px; color:#7d8db0; margin-bottom:6px; display:flex; justify-content:space-between;">
         <span>AI LEVEL <span style="color:#5b6b8c;">· every mode</span></span><span id="diff-label" style="color:#cdd8f0;">Pro</span>
@@ -695,6 +725,23 @@
     </div>
   </div>
   <div class="back-link" data-back="main">&larr; BACK</div>
+</div>
+
+<!-- GARAGE (BUILD 134): every car up close — drag to turn, zoom, spin the wheels -->
+<div id="screen-garage" class="screen hidden">
+  <canvas id="garage-canvas"></canvas>
+  <div id="gr-top">
+    <div id="gr-title">GARAGE</div>
+    <div id="gr-car"><span id="gr-sw"></span><span id="gr-team"></span></div>
+    <div id="gr-driver"></div>
+  </div>
+  <div id="gr-teams"><button class="btn small" id="gr-prev" title="Previous team">&lsaquo;</button><span id="gr-tname"></span><button class="btn small" id="gr-next" title="Next team">&rsaquo;</button></div>
+  <div id="gr-bar">
+    <div class="gr-group"><span class="gr-k">VIEW</span><button class="btn small" data-gv="front">Front</button><button class="btn small" data-gv="side">Side</button><button class="btn small" data-gv="rear">Rear</button><button class="btn small" data-gv="top">Top</button><button class="btn small" data-gv="cockpit">Cockpit</button><button class="btn small" data-gv="wheel">Wheel</button></div>
+    <div class="gr-group"><span class="gr-k">CAR</span><button class="btn small" id="gr-mate">Team-mate</button><button class="btn small" id="gr-spin">Turntable: On</button><button class="btn small" id="gr-roll">Wheels: Still</button><button class="btn small" id="gr-drs">DRS: Closed</button><button class="btn small" id="gr-tyre">Tyres: Soft</button></div>
+  </div>
+  <div id="gr-hint">Drag to turn &middot; scroll or pinch to zoom &middot; double-click to reset</div>
+  <div class="back-link" id="gr-back">&larr; BACK</div>
 </div>
 
 <!-- RACE OPTIONS -->
@@ -800,6 +847,7 @@
     <button class="btn hidden" id="btn-endq">End Qualifying — Keep My Time</button>
     <button class="btn hidden" id="btn-skipq">Skip Qualifying</button>
     <button class="btn hidden" id="btn-endrace">End Race Now — Take the Result</button>
+    <button class="btn hidden" id="btn-recover">Back to the Pits — Repair</button>
     <button class="btn" id="btn-restart2">Restart Session</button>
     <button class="btn" id="btn-music2">Music: On</button>
     <button class="btn" id="btn-radiovol2">Radio Volume: Med</button>
@@ -950,22 +998,22 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/SSAOPass.js"></script>
-<script src="tiltmath.js?v=133"></script>
-<script src="touch.js?v=133"></script>
-<script src="trackdata.js?v=133"></script>
-<script src="tracks.js?v=133"></script>
-<script src="audio.js?v=133"></script>
-<script src="carmodel.js?v=133"></script>
-<script src="elevations.js?v=133"></script>
-<script src="trackbuilder.js?v=133"></script>
-<script src="pitlane.js?v=133"></script>
-<script src="scenery.js?v=133"></script>
-<script src="racelines.js?v=133"></script>
-<script src="racingline.js?v=133"></script>
-<script src="physics.js?v=133"></script>
-<script src="ai.js?v=133"></script>
-<script src="rules.js?v=133"></script>
-<script src="racecontrol.js?v=133"></script>
-<script src="main.js?v=133"></script>
+<script src="tiltmath.js?v=134"></script>
+<script src="touch.js?v=134"></script>
+<script src="trackdata.js?v=134"></script>
+<script src="tracks.js?v=134"></script>
+<script src="audio.js?v=134"></script>
+<script src="carmodel.js?v=134"></script>
+<script src="elevations.js?v=134"></script>
+<script src="trackbuilder.js?v=134"></script>
+<script src="pitlane.js?v=134"></script>
+<script src="scenery.js?v=134"></script>
+<script src="racelines.js?v=134"></script>
+<script src="racingline.js?v=134"></script>
+<script src="physics.js?v=134"></script>
+<script src="ai.js?v=134"></script>
+<script src="rules.js?v=134"></script>
+<script src="racecontrol.js?v=134"></script>
+<script src="main.js?v=134"></script>
 </body>
 </html>

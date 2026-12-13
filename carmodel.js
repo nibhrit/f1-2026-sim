@@ -147,26 +147,106 @@ function liveryTex(teamKey, kind) {
   });
 }
 
+// BUILD 134: colours for the driver's helmet, race numbers and wheel covers
+// (the bodywork livery above is unchanged)
+const HELMET_THIRD = { redbull: 0xf2c218, ferrari: 0xffffff, mercedes: 0xc6cad2, mclaren: 0x5cc8ff, aston: 0xffffff,
+  alpine: 0xffffff, williams: 0x0a1a3a, audi: 0x1a1a1a, racingbulls: 0xe10600, haas: 0x111111, cadillac: 0xffffff };
+// race numbers (2026 entry list)
+const CAR_NUMBERS = { VER: 3, HAD: 6, LEC: 16, HAM: 44, RUS: 63, ANT: 12, NOR: 1, PIA: 81, ALO: 14, STR: 18,
+  GAS: 10, COL: 43, ALB: 23, SAI: 55, HUL: 27, BOR: 5, LAW: 30, LIN: 41, OCO: 31, BEA: 87, PER: 11, BOT: 77 };
+function _lum(c) { return ((c >> 16 & 255) * 0.299 + (c >> 8 & 255) * 0.587 + (c & 255) * 0.114) / 255; }
+function _liv(teamKey) {
+  const t = TEAMS[teamKey] || { color: 0x888888, accent: 0xffffff };
+  return { base: t.color, acc: t.accent, third: HELMET_THIRD[teamKey] != null ? HELMET_THIRD[teamKey] : 0xffffff,
+    ink: _lum(t.color) > 0.62 ? 0x14161c : 0xffffff };
+}
+
+// Per-driver decal sheet, 512×384 in three rows of 128:
+//   0 race number, big (nose top, fin)   1 driver code
+//   2 number + code (nose sides)         3 team-accent chevron (nose top)
+//   4 nose sponsor, full width (the game's own OUTLAP mark, nobody's brand)
+function decalTex(driver, teamKey) {
+  const L = _liv(teamKey), num = String(CAR_NUMBERS[driver.id] != null ? CAR_NUMBERS[driver.id] : '');
+  const ink = _hex(L.ink), edge = L.ink === 0xffffff ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.6)';
+  return _carTex(512, 384, (ctx) => {
+    ctx.clearRect(0, 0, 512, 384);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+    const txt = (t, font, x, y, lw) => { ctx.font = font; ctx.lineWidth = lw; ctx.strokeStyle = edge; ctx.strokeText(t, x, y); ctx.fillStyle = ink; ctx.fillText(t, x, y); };
+    // 0: the number fills its cell (two digits stay inside 256 px)
+    let px = 162; ctx.font = 'italic 900 ' + px + 'px Arial';
+    const nw = ctx.measureText(num).width; if (nw > 236) px = Math.floor(px * 236 / nw);
+    txt(num, 'italic 900 ' + px + 'px Arial', 128, 72, 10);
+    txt(driver.id || '', '900 60px Arial', 384, 69, 6);                 // 1
+    txt(num, 'italic 900 80px Arial', 64, 197, 7);                       // 2: number …
+    ctx.fillStyle = _hex(L.acc); ctx.fillRect(126, 162, 6, 70);          //    divider in the team accent
+    txt(driver.id || '', '900 44px Arial', 192, 199, 5);                 //    … and code
+    // 3: chevron pointing at the nose tip (the cockpit is "up" in this cell)
+    ctx.fillStyle = _hex(L.acc); ctx.strokeStyle = edge; ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.moveTo(384, 244); ctx.lineTo(500, 146); ctx.lineTo(456, 146); ctx.lineTo(384, 206);
+    ctx.lineTo(312, 146); ctx.lineTo(268, 146); ctx.closePath(); ctx.stroke(); ctx.fill();
+    // 4: nose sponsor — OUTLAP wordmark with an accent underline
+    txt('OUTLAP', 'italic 900 96px Arial', 256, 314, 8);
+    ctx.fillStyle = _hex(L.acc); ctx.fillRect(120, 364, 272, 9);
+  });
+}
+
+// Helmet: the driver's own design (derived from the team colours, varied per
+// driver), a top stripe, the race number on the back. Sphere UVs: u = 0.25 is
+// the front (+z), 0.75 the back; v = 1 the crown.
+function helmetTex(driver, teamKey) {
+  const L = _liv(teamKey), mate = typeof DRIVERS !== 'undefined' ? DRIVERS.filter(d => d.team === teamKey).indexOf(driver) : 0;
+  const shell = mate === 1 ? L.acc : L.base, stripe = mate === 1 ? L.base : L.acc;
+  const swap = (_lum(shell) > 0.85 && _lum(stripe) > 0.85) ? 0x14161c : stripe;
+  return _carTex(256, 128, (ctx, w, h) => {
+    ctx.fillStyle = _hex(shell); ctx.fillRect(0, 0, w, h);
+    // crown stripe running front to back over the top
+    ctx.fillStyle = _hex(swap);
+    ctx.fillRect(0, 0, w, h * 0.16);
+    ctx.fillRect(w * 0.22, 0, w * 0.06, h * 0.45); ctx.fillRect(w * 0.72, 0, w * 0.06, h * 0.45);
+    // side flashes
+    ctx.fillStyle = _hex(L.third);
+    for (const u of [0, 0.5]) { ctx.beginPath(); ctx.moveTo(w * (u + 0.02), h * 0.62); ctx.lineTo(w * (u + 0.20), h * 0.40); ctx.lineTo(w * (u + 0.24), h * 0.46); ctx.lineTo(w * (u + 0.06), h * 0.70); ctx.closePath(); ctx.fill(); }
+    // number on the back
+    const num = String(CAR_NUMBERS[driver.id] != null ? CAR_NUMBERS[driver.id] : '');
+    ctx.fillStyle = _hex(_lum(shell) > 0.6 ? 0x14161c : 0xffffff);
+    ctx.font = '900 26px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(num, w * 0.75, h * 0.40);
+    // lower rim darker (chin / neck seal)
+    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, h * 0.86, w, h * 0.14);
+  });
+}
+
 // Wheel cover face. Modern F1 runs solid aero covers over the rim, so a
 // drawn disc is closer to the real car than modelled spokes would be —
 // and it costs one mesh per wheel instead of a dozen.
-function wheelCoverTex(teamKey) {
+function wheelCoverTex(teamKey, blurred) {
   const team = TEAMS[teamKey];
   return _carTex(128, 128, (ctx, w, h) => {
     const c = w / 2;
-    ctx.fillStyle = _hex(team.color);
+    ctx.fillStyle = _hex(_liv(teamKey).base);
     ctx.beginPath(); ctx.arc(c, c, c, 0, 7); ctx.fill();
-    // recessed vent slots
-    ctx.strokeStyle = 'rgba(0,0,0,0.55)';
-    ctx.lineWidth = 5;
-    for (let i = 0; i < 7; i++) {
-      const a = i / 7 * Math.PI * 2;
-      ctx.beginPath();
-      ctx.arc(c, c, c * 0.62, a, a + 0.55);
-      ctx.stroke();
+    if (blurred) {
+      // BUILD 134: spinning — the vents average out into a darker band, with
+      // a faint highlight chasing round
+      ctx.strokeStyle = 'rgba(0,0,0,0.30)'; ctx.lineWidth = 7;
+      ctx.beginPath(); ctx.arc(c, c, c * 0.62, 0, 7); ctx.stroke();
+      _streaks(ctx, w, c * 0.45, 10, 1.6, 0.35, 'rgba(255,255,255,A)');
+    } else {
+      // recessed vent slots
+      ctx.strokeStyle = 'rgba(0,0,0,0.55)';
+      ctx.lineWidth = 5;
+      for (let i = 0; i < 7; i++) {
+        const a = i / 7 * Math.PI * 2;
+        ctx.beginPath();
+        ctx.arc(c, c, c * 0.62, a, a + 0.55);
+        ctx.stroke();
+      }
+      // a bright spoke mark so the roll shows at walking pace
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.fillRect(c - 3, c * 0.28, 6, c * 0.42);
     }
     // accent ring and centre nut
-    ctx.strokeStyle = _hex(team.accent); ctx.lineWidth = 6;
+    ctx.strokeStyle = _hex(_liv(teamKey).acc); ctx.lineWidth = 6;
     ctx.beginPath(); ctx.arc(c, c, c * 0.84, 0, 7); ctx.stroke();
     ctx.fillStyle = '#2a2a30';
     ctx.beginPath(); ctx.arc(c, c, c * 0.20, 0, 7); ctx.fill();
@@ -175,10 +255,83 @@ function wheelCoverTex(teamKey) {
   });
 }
 
+// ---------- BUILD 134: wheels that read as turning at any speed ----------
+// A wheel turning 30+ times a second can't be drawn at its real rate: at 60 fps
+// the marks jump further than their own spacing each frame and the eye sees
+// them standing still (the "wagon wheel" effect) — which is why the wheels
+// looked frozen once a car got going. Cameras and the F1 games show a smeared
+// sidewall with the lettering chasing round. So each spinning face has three
+// looks, picked by main.js from the wheel's real rate, and above ~30 km/h the
+// drawn spin is capped to a rate the eye can follow (see main.js):
+//   0 sharp    — lettering / vents you can watch roll (pulling away, pit lane)
+//   1 smeared  — the same, motion-blurred
+//   2 streaked — bright fading streaks chasing round a smooth band
+// Sidewall: compound band at the shoulder + the (invented) tyre maker's name
+// twice round, in white — the material tints it to the fitted compound.
+function _sidewallDraw(ctx, W) {
+  const c = W / 2, s = W / 256;
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 6 * s;
+  ctx.beginPath(); ctx.arc(c, c, 118 * s, 0, 7); ctx.stroke();
+  ctx.fillStyle = '#fff'; ctx.font = '900 ' + Math.round(20 * s) + 'px Arial';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  const word = 'OUTLAP', R = 99 * s, step = 0.15;
+  for (const base of [0, Math.PI]) {
+    for (let i = 0; i < word.length; i++) {
+      const a = base + (i - (word.length - 1) / 2) * step;
+      ctx.save(); ctx.translate(c + Math.cos(a) * R, c + Math.sin(a) * R); ctx.rotate(a + Math.PI / 2);
+      ctx.fillText(word[i], 0, 0); ctx.restore();
+    }
+    for (const off of [-0.78, 0.78]) {                       // compound blocks either side
+      const a = base + off;
+      ctx.save(); ctx.translate(c + Math.cos(a) * R, c + Math.sin(a) * R); ctx.rotate(a + Math.PI / 2);
+      ctx.fillRect(-14 * s, -5 * s, 28 * s, 10 * s); ctx.restore();
+    }
+  }
+}
+// draw `src` (a canvas) smeared through ±spread radians about the centre
+function _smear(ctx, src, W, spread, n, alpha) {
+  const c = W / 2;
+  for (let k = 0; k < n; k++) {
+    const a = -spread + 2 * spread * k / (n - 1);
+    ctx.save(); ctx.globalAlpha = alpha;
+    ctx.translate(c, c); ctx.rotate(a); ctx.translate(-c, -c);
+    ctx.drawImage(src, 0, 0); ctx.restore();
+  }
+}
+// fading streaks chasing round radius R (two, opposite)
+function _streaks(ctx, W, R, width, len, peak, color) {
+  const c = W / 2, N = 36;
+  ctx.lineWidth = width; ctx.lineCap = 'butt';
+  for (const base of [0, Math.PI]) for (let i = 0; i < N; i++) {
+    const t0 = i / N, t1 = (i + 1) / N;
+    ctx.strokeStyle = color.replace('A', (peak * Math.pow(1 - t0, 1.6)).toFixed(3));
+    ctx.beginPath(); ctx.arc(c, c, R, base - t0 * len, base - t1 * len, true); ctx.stroke();
+  }
+}
+function sidewallTex(level) {
+  return _carTex(256, 256, (ctx, W) => {
+    ctx.clearRect(0, 0, W, W);
+    if (level === 0) { _sidewallDraw(ctx, W); return; }
+    const cv = document.createElement('canvas'); cv.width = cv.height = W;
+    _sidewallDraw(cv.getContext('2d'), W);
+    if (level === 1) { _smear(ctx, cv, W, 0.17, 9, 0.3); return; }
+    // streaked: smooth band, the lettering averaged into a faint ring, and two
+    // bright streaks
+    const c = W / 2, s = W / 256;
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 6 * s;
+    ctx.beginPath(); ctx.arc(c, c, 118 * s, 0, 7); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.22)'; ctx.lineWidth = 18 * s;
+    ctx.beginPath(); ctx.arc(c, c, 99 * s, 0, 7); ctx.stroke();
+    _streaks(ctx, W, 99 * s, 18 * s, 1.9, 0.85, 'rgba(255,255,255,A)');
+  });
+}
+
 // Tyre: circumferential tread grooves plus rubber grain. Cylinder side UVs
 // run u around the circumference and v across the tread, so horizontal bands
-// here become grooves running around the tyre.
-function tyreTex() {
+// here become grooves running around the tyre. BUILD 134: the sharp version
+// carries faint scuffs across the tread (so a slowly turning tyre reads as
+// turning); the blurred one is the same rubber without them.
+function tyreTex(blurred) {
   return _carTex(64, 128, (ctx, w, h) => {
     ctx.fillStyle = '#17171a'; ctx.fillRect(0, 0, w, h);
     [0.28, 0.5, 0.72].forEach(v => {
@@ -188,7 +341,11 @@ function tyreTex() {
     for (let i = 0; i < 900; i++) {
       const g = 20 + Math.random() * 26;
       ctx.fillStyle = 'rgba(' + (g | 0) + ',' + (g | 0) + ',' + ((g + 3) | 0) + ',0.6)';
-      ctx.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+      ctx.fillRect(Math.random() * w, Math.random() * h, blurred ? 6 : 2, 2);
+    }
+    if (!blurred) for (let i = 0; i < 6; i++) {
+      ctx.fillStyle = 'rgba(120,120,128,0.22)';
+      ctx.fillRect(i * w / 6 + 2, h * 0.18, 3, h * 0.64);
     }
     // shoulder shading at both edges
     const sh = ctx.createLinearGradient(0, 0, 0, h);
@@ -433,19 +590,41 @@ function buildF1Car(teamKey, opts) {
   const liveryMain  = _shared(teamKey+':main',  () => liveryTex(teamKey, 'main'));
   const liveryPod   = _shared(teamKey+':pod',   () => liveryTex(teamKey, 'pod'));
   const liveryCover = _shared(teamKey+':cover', () => liveryTex(teamKey, 'cover'));
-  const mBody = new THREE.MeshStandardMaterial({ color: team.color, metalness: 0.38, roughness: 0.32 });
-  const mLivery = new THREE.MeshStandardMaterial({ map: liveryMain, metalness: 0.32, roughness: 0.34 });
-  const mPod  = new THREE.MeshStandardMaterial({ map: liveryPod, metalness: 0.32, roughness: 0.34 });
-  const mCover= new THREE.MeshStandardMaterial({ map: liveryCover, metalness: 0.32, roughness: 0.34 });
-  const mAcc  = new THREE.MeshStandardMaterial({ color: team.accent, metalness: 0.30, roughness: 0.36 });
+  // BUILD 134: lacquered paint — a clear coat over the colour (two specular
+  // layers), so the bodywork carries sharp sky reflections like a real car.
+  // Phones / smooth mode keep the single-layer paint (cheaper to shade).
+  const lite = (typeof window !== 'undefined') && ((window.__GFX && window.__GFX.mode === 'smooth') ||
+    (typeof document !== 'undefined' && document.body && document.body.classList.contains('touch')));
+  const paint = o => lite || !THREE.MeshPhysicalMaterial ? new THREE.MeshStandardMaterial(Object.assign({ metalness: 0.32, roughness: 0.34 }, o))
+    : new THREE.MeshPhysicalMaterial(Object.assign({ metalness: 0.22, roughness: 0.42, clearcoat: 0.4, clearcoatRoughness: 0.1 }, o));
+  // (BUILD 134: hex colours are sRGB; three r128 takes material.color as
+  // linear, so flat-colour parts came out lighter than the same colour in the
+  // livery textures — a Ferrari nose read pink, a Red Bull nose pale blue.
+  // Converted, the nose and wings now match the bodywork.)
+  const srgb = hex => { const c = new THREE.Color(hex); return c.convertSRGBToLinear ? c.convertSRGBToLinear() : c; };
+  const mBody = paint({ color: srgb(_liv(teamKey).base) });
+  const mLivery = paint({ map: liveryMain });
+  const mPod  = paint({ map: liveryPod });
+  const mCover= paint({ map: liveryCover });
+  const mAcc  = new THREE.MeshStandardMaterial({ color: srgb(team.accent), metalness: 0.30, roughness: 0.36 });
   const mDark = new THREE.MeshStandardMaterial({ color: 0x131318, metalness: 0.2, roughness: 0.7 });
   const mCarb = new THREE.MeshStandardMaterial({ color: 0x1d1d24, metalness: 0.5, roughness: 0.38 });
-  const mTyre = new THREE.MeshStandardMaterial({ map: _shared('tyre', tyreTex), color: 0xffffff, metalness: 0.0, roughness: 0.92 });
+  const mTyre = new THREE.MeshStandardMaterial({ map: _shared('tyre', () => tyreTex(false)), color: 0xffffff, metalness: 0.0, roughness: 0.92 });
+  const mTyreB = new THREE.MeshStandardMaterial({ map: _shared('tyreB', () => tyreTex(true)), color: 0xffffff, metalness: 0.0, roughness: 0.92 });
   const mRim  = new THREE.MeshStandardMaterial({ color: 0x9a9aa4, metalness: 0.9, roughness: 0.25 });
   const mCover2 = new THREE.MeshStandardMaterial({ map: _shared(teamKey+':wheel', () => wheelCoverTex(teamKey)), metalness: 0.65, roughness: 0.35, side: THREE.DoubleSide });
+  const mCover2B = new THREE.MeshStandardMaterial({ map: _shared(teamKey+':wheelB', () => wheelCoverTex(teamKey, true)), metalness: 0.65, roughness: 0.35, side: THREE.DoubleSide });
   const mDisc = new THREE.MeshStandardMaterial({ color: 0x2b2b2f, metalness: 0.35, roughness: 0.65 });
-  const mHelm = new THREE.MeshStandardMaterial({ color: opts.helmet || 0xffffff, metalness: 0.3, roughness: 0.25 });
-  [mBody, mLivery, mPod, mCover, mAcc, mCarb, mRim, mCover2, mHelm].forEach(m => { m.envMapIntensity = 0.85; });
+  const drv = opts.driver || null;
+  const mHelm = drv
+    ? paint({ map: _shared('helmet:' + drv.id, () => helmetTex(drv, teamKey)) })
+    : new THREE.MeshStandardMaterial({ color: opts.helmet || 0xffffff, metalness: 0.3, roughness: 0.25 });
+  const mVisor = new THREE.MeshStandardMaterial({ color: 0x0b0d12, metalness: 0.75, roughness: 0.08 });
+  const mSuit = new THREE.MeshStandardMaterial({ color: srgb(_liv(teamKey).base), metalness: 0.05, roughness: 0.8 });
+  const mDecal = drv ? new THREE.MeshStandardMaterial({ map: _shared('decal:' + drv.id, () => decalTex(drv, teamKey)),
+    transparent: true, alphaTest: 0.35, metalness: 0.2, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }) : null;
+  [mBody, mLivery, mPod, mCover, mAcc, mCarb, mRim, mCover2, mCover2B, mHelm, mVisor].forEach(m => { m.envMapIntensity = 0.85; });
+  [mBody, mLivery, mPod, mCover].forEach(m => { m.envMapIntensity = 0.6; });
 
   function box(w,h,d,mat,x,y,z,rx,ry,rz) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
@@ -471,9 +650,14 @@ function buildF1Car(teamKey, opts) {
   // Rounded extruded side profiles instead of stacked boxes. The nose is a
   // flat, tapering 2026-style nose; the tub carries the livery; the engine
   // cover rises into the airbox and sweeps down to the gearbox.
-  part(_sideProfileGeo([[3.02,0.30],[3.04,0.37],[2.70,0.44],[2.20,0.50],[1.60,0.58],[1.30,0.60],
-                        [1.30,0.24],[1.80,0.25],[2.40,0.27],[2.85,0.28]], 0.30, 0.06), mBody).userData.caster = true;
-  part(_sideProfileGeo([[3.06,0.31],[3.08,0.36],[2.92,0.39],[2.86,0.29]], 0.26, 0.03), mAcc);   // nose tip
+  // BUILD 134: shorter nose and front wing — the overhang ahead of the front
+  // axle was ~1.3 m; the 2026 cars are shorter (~1.0 m), so everything ahead
+  // of z = 1.6 is pulled back by 0.2 m.
+  const NK = (2.84 - 1.6) / (3.04 - 1.6), nz = z => z > 1.6 ? 1.6 + (z - 1.6) * NK : z;
+  const nzp = pts => pts.map(([z, y]) => [nz(z), y]);
+  part(_sideProfileGeo(nzp([[3.02,0.30],[3.04,0.37],[2.70,0.44],[2.20,0.50],[1.60,0.58],[1.30,0.60],
+                        [1.30,0.24],[1.80,0.25],[2.40,0.27],[2.85,0.28]]), 0.30, 0.06), mBody).userData.caster = true;
+  part(_sideProfileGeo(nzp([[3.06,0.31],[3.08,0.36],[2.92,0.39],[2.86,0.29]]), 0.26, 0.03), mAcc);   // nose tip
   part(_normUV(_sideProfileGeo([[1.45,0.22],[1.45,0.60],[1.10,0.64],[0.70,0.65],[0.20,0.64],
                                 [-0.40,0.62],[-0.40,0.20],[0.30,0.18],[1.00,0.19]], 0.74, 0.09)), mLivery).userData.caster = true;
   // cockpit rim
@@ -494,15 +678,17 @@ function buildF1Car(teamKey, opts) {
   // Built as one group so damage can droop it and then drop it off whole.
   const fwGrp = new THREE.Group();
   const fwPart = (geo, mat, x, y, z, rx) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (rx) m.rotation.x = rx; m.userData.caster = true; fwGrp.add(m); return m; };
-  fwPart(_airfoilGeo(1.92, 0.52, 0.09, -0.05), mCarb, 0, 0.12, 2.86, 0.05);       // main plane
-  fwPart(_airfoilGeo(1.90, 0.30, 0.10, -0.06), mCarb, 0, 0.20, 2.64, 0.30);       // flap 1
-  fwPart(_airfoilGeo(1.88, 0.22, 0.10, -0.06), mBody, 0, 0.28, 2.52, 0.55);       // flap 2
-  fwPart(_airfoilGeo(1.86, 0.15, 0.10, -0.05), mAcc,  0, 0.35, 2.44, 0.75);       // top flap
+  // (BUILD 134: 0.2 m further back with the shorter nose; the flaps still
+  // clear the front tyres by ~4 cm)
+  fwPart(_airfoilGeo(1.92, 0.52, 0.09, -0.05), mCarb, 0, 0.12, 2.66, 0.05);       // main plane
+  fwPart(_airfoilGeo(1.90, 0.30, 0.10, -0.06), mCarb, 0, 0.20, 2.44, 0.30);       // flap 1
+  fwPart(_airfoilGeo(1.88, 0.22, 0.10, -0.06), mBody, 0, 0.28, 2.32, 0.55);       // flap 2
+  fwPart(_airfoilGeo(1.86, 0.15, 0.10, -0.05), mAcc,  0, 0.35, 2.24, 0.75);       // top flap
   [-1, 1].forEach(s => {
-    fwPart(_sideProfileGeo([[3.14,0.06],[3.12,0.20],[2.96,0.30],[2.62,0.42],[2.40,0.43],
-                            [2.36,0.34],[2.50,0.10],[2.70,0.06]], 0.035, 0), mCarb, s * 0.965, 0, 0);
-    fwPart(_sideProfileGeo([[2.96,0.30],[2.62,0.42],[2.40,0.43],[2.42,0.395],[2.62,0.385],[2.95,0.275]], 0.04, 0), mAcc, s * 0.965, 0, 0);
-    fwPart(_sideProfileGeo([[2.90,0.12],[2.86,0.30],[2.70,0.31],[2.74,0.12]], 0.02, 0), mCarb, s * 0.14, 0, 0); // nose pylons
+    fwPart(_sideProfileGeo([[2.94,0.06],[2.92,0.20],[2.76,0.30],[2.44,0.42],[2.25,0.43],
+                            [2.23,0.34],[2.32,0.10],[2.50,0.06]], 0.035, 0), mCarb, s * 0.965, 0, 0);
+    fwPart(_sideProfileGeo([[2.76,0.30],[2.44,0.42],[2.25,0.43],[2.27,0.395],[2.44,0.385],[2.75,0.275]], 0.04, 0), mAcc, s * 0.965, 0, 0);
+    fwPart(_sideProfileGeo([[2.70,0.12],[2.66,0.30],[2.50,0.31],[2.54,0.12]], 0.02, 0), mCarb, s * 0.14, 0, 0); // nose pylons
   });
   g.add(fwGrp);
 
@@ -560,12 +746,61 @@ function buildF1Car(teamKey, opts) {
   box(0.05, 0.12, 0.10, mCarb,  0.40, 0.86, 0.42);
 
   // ---------- driver ----------
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.160, 16, 12), mHelm);
+  // BUILD 134: a proper figure — painted helmet (the driver's own design and
+  // number), a curved tinted visor that catches the light, a small crown
+  // spoiler, team-colour suit shoulders, HANS collar and the cockpit headrest
+  // wrapped round the helmet.
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.160, 24, 16), mHelm);
+  helmet.scale.set(0.96, 0.98, 1.10);
   helmet.position.set(0, 0.80, 0.28);
   g.add(helmet);
-  box(0.21, 0.06, 0.06, mDark, 0, 0.81, 0.43);              // visor
-  box(0.44, 0.10, 0.24, mDark, 0, 0.66, 0.20);              // shoulders / HANS
-
+  // visor: a band of a slightly larger sphere across the front (phi around y;
+  // three's sphere puts phi = 3π/2 at +z, the front)
+  const visor = new THREE.Mesh(new THREE.SphereGeometry(0.1625, 20, 6, Math.PI * 0.5 - 0.95, 1.9, Math.PI * 0.36, Math.PI * 0.16), mVisor);
+  visor.scale.copy(helmet.scale); visor.position.copy(helmet.position);
+  g.add(visor);
+  // chin bar under the visor
+  const chin = new THREE.Mesh(new THREE.SphereGeometry(0.158, 16, 4, Math.PI * 0.5 - 0.7, 1.4, Math.PI * 0.55, Math.PI * 0.17), mHelm);
+  chin.scale.set(0.97, 0.98, 1.16); chin.position.copy(helmet.position);
+  g.add(chin);
+  box(0.11, 0.025, 0.07, mHelm, 0, 0.955, 0.18, -0.25);     // crown spoiler
+  box(0.40, 0.09, 0.22, mSuit, 0, 0.665, 0.21);             // shoulders
+  box(0.30, 0.05, 0.16, mDark, 0, 0.70, 0.22);              // HANS collar
+  // headrest: back + two side pads round the helmet
+  box(0.42, 0.13, 0.09, mDark, 0, 0.73, 0.10);
+  [-1, 1].forEach(s => box(0.07, 0.11, 0.30, mDark, s * 0.20, 0.73, 0.26));
+  // race numbers: on the nose and both sides of the fin
+  if (mDecal) {
+    // one cell of the sheet (cell 4 spans the full bottom row). `curve` bends
+    // the decal over the nose's rounded top edges (the bevel drops ~5 cm over
+    // the outer 6 cm each side), so a wide one sits on the paint, not above it.
+    const dec = (wd, ht, cell, x, y, z, rx, ry, curve) => {
+      const geo = new THREE.PlaneGeometry(wd, ht, curve ? 16 : 1, 1);
+      const row = cell === 4 ? 2 : (cell >> 1), cu = cell === 4 ? 0 : (cell % 2) * 0.5, du = cell === 4 ? 1 : 0.5;
+      const uv = geo.attributes.uv, v0 = 1 - (row + 1) / 3;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, cu + uv.getX(i) * du, v0 + uv.getY(i) / 3);
+      if (curve) {
+        const pos = geo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+          const u = Math.max(0, Math.abs(pos.getX(i)) - 0.09);
+          pos.setZ(i, -0.051 * (1 - Math.sqrt(Math.max(0, 1 - Math.pow(Math.min(1, u / 0.06), 2)))));
+        }
+        geo.computeVertexNormals();
+      }
+      const m = new THREE.Mesh(geo, mDecal); m.position.set(x, y, z);
+      m.rotation.order = 'YXZ'; if (ry) m.rotation.y = ry; if (rx) m.rotation.x = rx;
+      g.add(m); return m;
+    };
+    // nose top, reading from the front: sponsor toward the tip, a big number,
+    // the team chevron behind it
+    dec(0.27, 0.0675, 4, 0, 0.503, 2.50, -Math.PI / 2 + 0.14, 0, true); // nose sponsor
+    dec(0.30, 0.15, 0, 0, 0.543, 2.22, -Math.PI / 2 + 0.14, 0, true);   // race number, nose-wide
+    dec(0.16, 0.08, 3, 0, 0.585, 1.93, -Math.PI / 2 + 0.155, 0);        // team chevron
+    dec(0.34, 0.17, 2, 0.152, 0.40, 2.33, 0, Math.PI / 2);             // nose sides: number + driver code
+    dec(0.34, 0.17, 2, -0.152, 0.40, 2.33, 0, -Math.PI / 2);
+    dec(0.32, 0.13, 0, 0.0175, 1.08, -1.25, 0, Math.PI / 2);           // fin, right side
+    dec(0.32, 0.13, 0, -0.0175, 1.08, -1.25, 0, -Math.PI / 2);         // fin, left side
+  }
   // ---------- rear wing: shaped endplates, airfoil planes, beam wing ----------
   [-1, 1].forEach(s => {
     part(_sideProfileGeo([[-1.74,0.62],[-1.72,1.10],[-1.82,1.18],[-2.20,1.14],[-2.24,0.94],[-2.12,0.62]], 0.03, 0), mCarb, s * 0.52, 0, 0);
@@ -615,16 +850,20 @@ function buildF1Car(teamKey, opts) {
     rimGrp.add(rim);
     // polished rim lip on the outer face
     const lip = new THREE.Mesh(new THREE.TorusGeometry(r*0.60, 0.012, 6, 24), mRim);
-    lip.rotation.x = Math.PI/2; lip.position.y = outer * (tw/2 + 0.004);
+    // (BUILD 134: the rim group is turned 90° about z, which maps its +y to
+    // the car's −x — so "outboard" here is −outer. The cover and lip used to sit
+    // on the INBOARD face and the brake disc on the outboard one: from outside
+    // you saw a plain disc and metal cap with nothing to show the wheel turning.)
+    lip.rotation.x = Math.PI/2; lip.position.y = -outer * (tw/2 + 0.004);
     rimGrp.add(lip);
     // aero wheel cover on the outboard face (real 2022+ cars run these)
     const cover = new THREE.Mesh(new THREE.CircleGeometry(r*0.60, 20), mCover2);
-    cover.rotation.x = -Math.PI/2 * outer;
-    cover.position.y = outer * (tw/2 + 0.014);
+    cover.rotation.x = Math.PI/2 * outer;
+    cover.position.y = -outer * (tw/2 + 0.014);
     rimGrp.add(cover);
     // brake disc visible on the inboard side
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(r*0.50, r*0.50, 0.035, 16), mDisc);
-    disc.position.y = -outer * (tw/2 - 0.03);
+    disc.position.y = outer * (tw/2 - 0.03);
     rimGrp.add(disc);
     w.add(rimGrp);
 
@@ -634,27 +873,14 @@ function buildF1Car(teamKey, opts) {
     // The band has gaps and lettering blocks so you can SEE it roll; above
     // ~50 km/h main.js swaps in a smeared copy (motion blur), as a real
     // sidewall looks at speed.
-    const markMap = _shared('tyreMarks', () => _carTex(128, 128, (ctx, W, H) => {
-      ctx.clearRect(0, 0, W, H);
-      const cx = W / 2, cy = H / 2;
-      for (let i = 0; i < 4; i++) {
-        const a0 = i * Math.PI / 2;
-        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 9;
-        ctx.beginPath(); ctx.arc(cx, cy, 55, a0 + 0.18, a0 + Math.PI / 2 - 0.18); ctx.stroke();
-        ctx.fillStyle = '#ffffff';                                   // a "logo" block
-        ctx.save(); ctx.translate(cx + Math.cos(a0) * 55, cy + Math.sin(a0) * 55); ctx.rotate(a0 + Math.PI / 2);
-        ctx.fillRect(-7, -3, 14, 6); ctx.restore();
-      }
-    }));
-    const blurMap = _shared('tyreBlur', () => _carTex(128, 128, (ctx, W, H) => {
-      ctx.clearRect(0, 0, W, H);
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 9;
-      ctx.beginPath(); ctx.arc(W / 2, H / 2, 55, 0, Math.PI * 2); ctx.stroke();
-    }));
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0xd02020, side: THREE.DoubleSide, map: markMap, transparent: true, alphaTest: 0.3 });
+    // BUILD 134: three sidewall looks (sharp / smeared / streaked), see sidewallTex
+    const swMaps = [0, 1, 2].map(l => _shared('sidewall' + l, () => sidewallTex(l)));
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xd02020, side: THREE.DoubleSide, map: swMaps[0], transparent: true, alphaTest: 0.04, depthWrite: false });
     tyreRings.push(ringMat);
-    const ring = new THREE.Mesh(new THREE.CircleGeometry(r * 0.99, 24), ringMat);
-    ring.userData.markMap = markMap; ring.userData.blurMap = blurMap;
+    const ring = new THREE.Mesh(new THREE.CircleGeometry(r * 0.99, 32), ringMat);
+    ring.userData.maps = swMaps;
+    w.userData.tyre = tyre; w.userData.cover = cover;
+    w.userData.tyreMats = [mTyre, mTyreB]; w.userData.coverMats = [mCover2, mCover2B];
     ring.rotation.order = 'YXZ';
     ring.rotation.y = Math.PI/2 * outer;
     ring.position.x = outer * (tw/2 + 0.012);
