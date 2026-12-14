@@ -514,9 +514,20 @@
     color:#0a0d16; background:#e9edf6; border-radius:3px; box-shadow:0 2px 0 #8d97ad; margin-right:2px; }
 
   /* ================= BUILD 134: garage ================= */
-  #screen-garage { background:#05060a; padding:0; justify-content:flex-start; }
-  #garage-canvas { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:grab; }
-  #garage-canvas:active { cursor:grabbing; }
+  #screen-garage { background:none; padding:0; justify-content:flex-start; pointer-events:none; }
+  #screen-garage #gr-teams, #screen-garage #gr-bar, #screen-garage #gr-back { pointer-events:auto; }
+  #garage-canvas { position:fixed; inset:0; width:100%; height:100%; display:none; z-index:19; touch-action:none; }
+  body.studio #garage-canvas { display:block; }
+  body.studio-garage #garage-canvas { cursor:grab; }
+  body.studio-garage #garage-canvas:active { cursor:grabbing; }
+  /* BUILD 136: home over the studio — see-through screen, glass menu panel */
+  body.studio #screen-main { background:radial-gradient(ellipse at 30% 45%, rgba(5,6,10,0.35) 0%, rgba(5,6,10,0.78) 75%); }
+  body.studio #screen-main .menu-box { background:rgba(8,12,24,0.55); border:1px solid rgba(120,150,210,0.18); border-radius:14px;
+    padding:16px 18px; backdrop-filter:blur(12px) saturate(1.2); -webkit-backdrop-filter:blur(12px) saturate(1.2); box-shadow:0 10px 40px rgba(0,0,0,0.45); }
+  @media (min-width: 1100px) {
+    body.studio:not(.short) #screen-main { align-items:flex-start; padding-left:7vw; }
+    body.studio:not(.short) #screen-main #loading-note { align-self:flex-start; }
+  }
   #gr-top { position:absolute; left:28px; top:20px; pointer-events:none; text-align:left; }
   #gr-title { font-size:34px; font-weight:900; font-style:italic; letter-spacing:4px; line-height:1;
     background:linear-gradient(90deg,#3671c6,#ffd12e,#e10600); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; }
@@ -542,6 +553,33 @@
   body.short #gr-back { bottom:auto; top:70px; left:20px; }
   body.touch #gr-hint { display:none; }
   @media (max-width: 980px) { #gr-hint { display:none; } }
+
+  /* ================= BUILD 136: race intro ================= */
+  #race-intro { position:absolute; inset:0; z-index:16; pointer-events:none; font-family:'Titillium Web','Arial Narrow','Segoe UI',Arial,sans-serif; }
+  #race-intro .ri-bar { position:absolute; left:0; right:0; height:9vh; background:#000; transition:height .6s; }
+  #race-intro .ri-bar.top { top:0; } #race-intro .ri-bar.bot { bottom:0; }
+  #ri-card { position:absolute; left:6vw; bottom:16vh; animation:riIn .7s cubic-bezier(.2,.8,.2,1) both; }
+  #ri-round { font-size:14px; font-weight:700; letter-spacing:4px; color:#ffd12e; }
+  #ri-title { font-size:56px; font-weight:900; font-style:italic; letter-spacing:1px; line-height:1.02; color:#fff;
+    text-shadow:0 4px 24px rgba(0,0,0,.6); border-left:8px solid #e10600; padding-left:16px; margin-top:6px; }
+  #ri-sub { font-size:17px; font-weight:700; letter-spacing:3px; color:#dfe8ff; margin-top:10px; padding-left:24px; text-shadow:0 2px 10px rgba(0,0,0,.7); }
+  @keyframes riIn { from { opacity:0; transform:translateX(-40px); } to { opacity:1; transform:none; } }
+  #ri-car { position:absolute; left:6vw; bottom:13vh; display:flex; align-items:center; gap:10px; background:rgba(8,10,18,.85);
+    padding:6px 16px 6px 0; border-radius:4px; font-size:22px; font-weight:800; letter-spacing:1px; color:#fff; }
+  #ri-pos { background:#e10600; padding:6px 12px; font-style:italic; font-weight:900; border-radius:4px 0 0 4px; }
+  #ri-sw { width:5px; height:24px; border-radius:2px; }
+  #ri-name { font-size:15px; font-weight:600; color:#b9c4dc; letter-spacing:2px; }
+  #ri-skip { position:absolute; right:3vw; bottom:calc(9vh + 14px); font-size:11px; letter-spacing:2px; color:rgba(255,255,255,.6); }
+  body.intro #hud { opacity:0; }
+  body.short #ri-title { font-size:34px; } body.short #ri-sub { font-size:12px; }
+
+  /* ================= BUILD 136: track globe ================= */
+  #track-wrap { display:flex; align-items:center; gap:22px; }
+  #track-globe { width:360px; height:360px; flex:0 0 auto; cursor:grab; touch-action:none; }
+  @media (min-width: 1060px) { body:not(.short) #track-grid { grid-template-columns:repeat(4,150px); } }
+  @media (max-width: 1059px) { #track-globe { display:none; } }
+  body.short #track-globe { display:none; }
+  .track-card.globe-hot { border-color:#e10600; box-shadow:0 0 0 2px #e10600 inset; transform:translateY(-2px); }
 
   /* ================= TOUCH DEVICES (body.touch, set by touch.js) ================= */
   body.touch, body.touch * { -webkit-tap-highlight-color:transparent; -webkit-touch-callout:none; -webkit-user-select:none; user-select:none; }
@@ -647,6 +685,8 @@
 <canvas id="game-canvas"></canvas>
 
 <!-- MAIN MENU -->
+<!-- BUILD 136: the studio — your car on a turntable — drawn behind the main menu and the garage -->
+<canvas id="garage-canvas"></canvas>
 <div id="screen-main" class="screen">
   <div class="title">OUTLAP</div>
   <div class="tagline">GRAND PRIX RACING</div>
@@ -707,7 +747,7 @@
 <div id="screen-track" class="screen hidden">
   <h2 class="screen-head">Select Circuit</h2>
   <div class="screen-sub" id="track-mode-label">2026 SEASON — 24 ROUNDS</div>
-  <div id="track-grid"></div>
+  <div id="track-wrap"><canvas id="track-globe" width="720" height="720" title="Drag to spin · click a pin to pick that circuit"></canvas><div id="track-grid"></div></div>
   <div class="back-link" data-back="main">&larr; BACK</div>
 </div>
 
@@ -729,7 +769,6 @@
 
 <!-- GARAGE (BUILD 134): every car up close — drag to turn, zoom, spin the wheels -->
 <div id="screen-garage" class="screen hidden">
-  <canvas id="garage-canvas"></canvas>
   <div id="gr-top">
     <div id="gr-title">GARAGE</div>
     <div id="gr-car"><span id="gr-sw"></span><span id="gr-team"></span></div>
@@ -980,6 +1019,13 @@
 </div>
 
 <div id="msg-banner"></div>
+<!-- BUILD 136: race intro — flyover with the title card, then down the grid -->
+<div id="race-intro" class="hidden">
+  <div class="ri-bar top"></div><div class="ri-bar bot"></div>
+  <div id="ri-card"><div id="ri-round"></div><div id="ri-title"></div><div id="ri-sub"></div></div>
+  <div id="ri-car" class="hidden"><span id="ri-pos"></span><span id="ri-sw"></span><span id="ri-code"></span><span id="ri-name"></span></div>
+  <div id="ri-skip">PRESS ANY KEY OR TAP TO SKIP</div>
+</div>
 <div id="start-lights">
   <div class="light"></div><div class="light"></div><div class="light"></div><div class="light"></div><div class="light"></div>
 </div>
@@ -998,22 +1044,23 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/SSAOPass.js"></script>
-<script src="tiltmath.js?v=135"></script>
-<script src="touch.js?v=135"></script>
-<script src="trackdata.js?v=135"></script>
-<script src="tracks.js?v=135"></script>
-<script src="audio.js?v=135"></script>
-<script src="carmodel.js?v=135"></script>
-<script src="elevations.js?v=135"></script>
-<script src="trackbuilder.js?v=135"></script>
-<script src="pitlane.js?v=135"></script>
-<script src="scenery.js?v=135"></script>
-<script src="racelines.js?v=135"></script>
-<script src="racingline.js?v=135"></script>
-<script src="physics.js?v=135"></script>
-<script src="ai.js?v=135"></script>
-<script src="rules.js?v=135"></script>
-<script src="racecontrol.js?v=135"></script>
-<script src="main.js?v=135"></script>
+<script src="tiltmath.js?v=136"></script>
+<script src="touch.js?v=136"></script>
+<script src="trackdata.js?v=136"></script>
+<script src="tracks.js?v=136"></script>
+<script src="audio.js?v=136"></script>
+<script src="carmodel.js?v=136"></script>
+<script src="elevations.js?v=136"></script>
+<script src="trackbuilder.js?v=136"></script>
+<script src="pitlane.js?v=136"></script>
+<script src="scenery.js?v=136"></script>
+<script src="racelines.js?v=136"></script>
+<script src="racingline.js?v=136"></script>
+<script src="physics.js?v=136"></script>
+<script src="ai.js?v=136"></script>
+<script src="rules.js?v=136"></script>
+<script src="racecontrol.js?v=136"></script>
+<script src="globe.js?v=136"></script>
+<script src="main.js?v=136"></script>
 </body>
 </html>

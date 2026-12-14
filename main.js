@@ -417,6 +417,10 @@ const lights = lightsEl.querySelectorAll('.light');
 function showScreen(name) {
   Object.values(screens).forEach(s => s.classList.add('hidden'));
   if (name) screens[name].classList.remove('hidden');
+  // BUILD 136: the studio (your car on its turntable) lives behind the main
+  // menu and the garage; every other screen turns it off
+  try { studioSync(name); } catch (e) { /* (before the garage code has loaded) */ }
+  if (typeof globeShow === 'function') { try { globeShow(name === 'track'); } catch (e) {} }
 }
 
 // ---------- your seat ----------
@@ -481,18 +485,29 @@ function teamPreview(teamKey) {
       TS.renderer.outputEncoding = THREE.sRGBEncoding;
       TS.renderer.toneMapping = THREE.ACESFilmicToneMapping; TS.renderer.toneMappingExposure = 1.35;
       TS.scene = new THREE.Scene();
-      TS.scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x223044, 0.9));
-      const key = new THREE.DirectionalLight(0xffffff, 1.1); key.position.set(4, 6, 5); TS.scene.add(key);
-      const rim = new THREE.DirectionalLight(0x88aaff, 0.6); rim.position.set(-5, 3, -4); TS.scene.add(rim);
-      const floor = new THREE.Mesh(new THREE.CircleGeometry(4.2, 48), new THREE.MeshStandardMaterial({ color: 0x0e1426, roughness: 0.6, metalness: 0.2 }));
-      floor.rotation.x = -Math.PI / 2; TS.scene.add(floor);
+      // BUILD 136: lit like the garage studio — softbox reflections in the
+      // paint, a key spot with a real shadow, a cool rim light, a dark turntable
+      try { TS.scene.environment = garageEnv(TS.renderer).texture; } catch (e) {}
+      TS.renderer.shadowMap.enabled = true; TS.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      TS.renderer.toneMappingExposure = 1.15;
+      TS.scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x101420, 0.55));
+      const key = new THREE.SpotLight(0xffffff, 2.2, 30, 0.7, 0.6, 1); key.position.set(3.5, 7, 4.5); key.castShadow = true;
+      key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -0.0004; TS.scene.add(key); TS.scene.add(key.target);
+      const rim = new THREE.DirectionalLight(0x9db8ff, 0.8); rim.position.set(-5, 3, -4); TS.scene.add(rim);
+      const floor = new THREE.Mesh(new THREE.CylinderGeometry(4.2, 4.3, 0.06, 64), new THREE.MeshStandardMaterial({ color: 0x0a0c12, roughness: 0.5, metalness: 0.3, envMapIntensity: 0.4 }));
+      floor.position.y = -0.03; floor.receiveShadow = true; TS.scene.add(floor);
+      const ringE = new THREE.Mesh(new THREE.TorusGeometry(4.22, 0.02, 6, 96), TS.edgeM = new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      ringE.rotation.x = Math.PI / 2; ringE.position.y = 0.002; TS.scene.add(ringE);
       TS.cam = new THREE.PerspectiveCamera(32, cv.width / cv.height, 0.1, 100);
       TS.cam.position.set(0, 2.3, 9.2); TS.cam.lookAt(0, 0.45, 0);
     }
     if (TS.team !== teamKey) {
-      if (TS.car) { TS.scene.remove(TS.car); }
+      if (TS.car) { TS.scene.remove(TS.car); disposeGroup(TS.car); }
       const tDrv = DRIVERS.find(d => d.team === teamKey && d.player) || DRIVERS.find(d => d.team === teamKey);
       TS.car = buildF1Car(teamKey, { helmet: TEAMS[teamKey].accent, driver: tDrv });
+      if (TS.car.userData.blobShadow) TS.car.userData.blobShadow.visible = false;
+      (TS.car.userData.lodDetail || []).forEach(o => { o.visible = true; });
+      if (TS.edgeM) TS.edgeM.color.setHex(TEAMS[teamKey].accent);
       TS.scene.add(TS.car); TS.team = teamKey;
     }
     cancelAnimationFrame(TS.raf);
@@ -934,10 +949,12 @@ TRACKS.forEach(def => {
   });
   ctx.closePath(); ctx.stroke();
   card.addEventListener('click', () => selectTrack(def));
+  if (typeof globeRegisterCard === 'function') globeRegisterCard(def.id, card);   // BUILD 136
   trackGrid.appendChild(card);
 });
 refreshRecordLabels();
 
+window.__OUTLAP_SELECT_TRACK = d => selectTrack(d);   // (the globe's pins)
 function selectTrack(def) {
   G.trackDef = def;
   if (G.weekend) {
@@ -1639,6 +1656,7 @@ function startSession() {
   G.playerDrsState = 0;
   G.drsInfo = '';
   G.countdown = null;
+  G.intro = null; { const ri = document.getElementById('race-intro'); if (ri) ri.classList.add('hidden'); document.body.classList.remove('intro'); }
   G.firstFinish = null; G.winnerId = null; G._provCls = null; G._provT = 0;
   G.endedRace = false;
   G.bestCheckpoints = null;
@@ -2141,7 +2159,7 @@ $('tp-confirm').addEventListener('click', () => {
   c.pitCompound = c.pitPlan[0] || null;
   G.plannedStops = G.mode === 'race' ? tpStops : 0;
   if (G.mode === 'race') {
-    G.countdown = { phase: 0, t: 1.2 };
+    startRaceIntro();                // BUILD 136: flyover + grid, then the lights
     // (BUILD 132) the title can be settled today
     if (G.seasonActive && G.seasonData) {
       const pv = clinchPreview(G.seasonData);
@@ -3991,7 +4009,7 @@ $('btn-past-seasons').addEventListener('click', () => showPastSeasons('main'));
 // teams and both drivers, roll the wheels slow or fast, open the DRS, change
 // tyres. Its own canvas and renderer (antialiased), drawn only while open —
 // the game's own render loop stands down meanwhile.
-const GR = { r: null, on: false, raf: 0, team: null, drv: null, car: null, spin: true, roll: 0, drs: false, tyre: 'soft',
+const GR = { r: null, on: false, live: false, mode: 'off', raf: 0, team: null, drv: null, car: null, spin: true, roll: 0, drs: false, tyre: 'soft',
   yaw: 0, th: 0.75, ph: 1.18, rad: 7.4, tgt: null, want: null, view: 'front', drag: null, pts: new Map(), pinch: 0 };
 const GR_VIEWS = {
   front:   { th: 0.75, ph: 1.18, rad: 7.4, t: [0, 0.55, 0.1] },
@@ -3999,6 +4017,7 @@ const GR_VIEWS = {
   rear:    { th: 2.55, ph: 1.20, rad: 7.0, t: [0, 0.60, -0.4] },
   top:     { th: 0.0001, ph: 0.10, rad: 9.0, t: [0, 0.3, 0] },
   cockpit: { th: 3.0, ph: 0.92, rad: 2.3, t: [0, 0.78, 0.35], still: true },
+  home:    { th: 0.95, ph: 1.25, rad: 7.8, t: [0, 0.5, 0] },
   wheel:   { th: 1.15, ph: 1.40, rad: 2.0, t: [0.80, 0.36, 1.80], still: true },
 };
 function garageEnv(r) {
@@ -4128,7 +4147,7 @@ function garageInput(cv) {
   cv.addEventListener('dblclick', () => { GR.spin = true; garageView('front'); });
 }
 function garageTick(now) {
-  if (!GR.on) return;
+  if (!GR.live) return;
   GR.raf = requestAnimationFrame(garageTick);
   const dt = Math.min(0.05, Math.max(0, (now - (GR.last || now)) / 1000)); GR.last = now;
   const r = GR.r, cv = r.domElement, w = cv.clientWidth, h = cv.clientHeight;
@@ -4151,19 +4170,42 @@ function garageTick(now) {
   const sp = Math.sin(GR.ph);
   GR.cam.position.set(GR.tgt.x + GR.rad * sp * Math.sin(GR.th), Math.max(0.12, GR.tgt.y + GR.rad * Math.cos(GR.ph)), GR.tgt.z + GR.rad * sp * Math.cos(GR.th));
   GR.cam.lookAt(GR.tgt);
+  // home: on a wide screen the menu sits on the left, so the car is drawn
+  // shifted to the right half
+  if (GR.mode === 'home' && w > h * 1.3 && !document.body.classList.contains('short')) GR.cam.setViewOffset(w, h, -w * 0.2, 0, w, h);
+  else if (GR.cam.view && GR.cam.view.enabled) GR.cam.clearViewOffset();
   r.render(GR.scene, GR.cam);
+}
+// turn the studio on as the home backdrop, as the garage, or off
+function studioSync(name) {
+  const want = name === 'main' ? 'home' : name === 'garage' ? 'garage' : 'off';
+  if (want === GR.mode) return;
+  GR.mode = want;
+  const cl = document.body.classList;
+  cl.toggle('studio', want !== 'off'); cl.toggle('studio-garage', want === 'garage');
+  const caf = id => { if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(id); };
+  if (want === 'off') { GR.live = false; caf(GR.raf); return; }
+  try {
+    if (!GR.r) garageBuild();
+    if (want === 'home') {
+      const me = playerDriver();
+      if (!GR.car || GR.team !== me.team || GR.drv !== me) { GR.team = me.team; GR.drv = me; garageLoadCar(); }
+      GR.spin = true; GR.roll = 0; GR.drs = false;
+      garageView('home', true);
+    }
+  } catch (e) { GR.mode = 'off'; cl.remove('studio', 'studio-garage'); GR.live = false; return; }
+  if (!GR.live) { GR.live = true; GR.last = 0; caf(GR.raf); GR.raf = requestAnimationFrame(garageTick); }
 }
 function openGarage() {
   try { if (!GR.r) garageBuild(); } catch (e) { return; }
   const me = playerDriver();
-  GR.team = me.team; GR.drv = me; GR.spin = true; GR.roll = 0; GR.drs = false; GR.yaw = 0.0;
-  try { garageLoadCar(); } catch (e) { return; }
-  garageView('front', true);
-  showScreen('garage'); GR.on = true; GR.last = 0;
-  cancelAnimationFrame(GR.raf); GR.raf = requestAnimationFrame(garageTick);
+  GR.spin = true; GR.roll = 0; GR.drs = false;
+  if (!GR.car || GR.team !== me.team || GR.drv !== me) { GR.team = me.team; GR.drv = me; try { garageLoadCar(); } catch (e) { return; } }
+  showScreen('garage'); GR.on = true;
+  garageView('front');                       // eases over from the home shot
 }
 function closeGarage() {
-  GR.on = false; cancelAnimationFrame(GR.raf);
+  GR.on = false;
   showScreen('main');
 }
 function garageTeam(step) {
@@ -4175,6 +4217,9 @@ function garageTeam(step) {
   if (GR.view === 'cockpit' && GR.car.userData.cockpitRig) GR.car.userData.cockpitRig.visible = true;
 }
 $('btn-garage').addEventListener('click', openGarage);
+// the main menu is up when the page loads: start the studio behind it (after
+// the rest of the script has run; a failure here must never stop the game)
+setTimeout(() => { try { if (!screens.main.classList.contains('hidden')) studioSync('main'); } catch (e) {} }, 0);
 $('gr-back').addEventListener('click', closeGarage);
 $('gr-prev').addEventListener('click', () => garageTeam(-1));
 $('gr-next').addEventListener('click', () => garageTeam(1));
@@ -4889,7 +4934,78 @@ function updateHUD() {
 // ---------- camera ----------
 const camTmp = new THREE.Vector3();
 let camHead = null, camSway = 0;
+// ---------- BUILD 136: race intro ----------
+// Before the lights: a flyover down to the back of the grid under the Grand
+// Prix title card, then the camera runs up the grid from the last car to pole
+// with each driver named as it passes. Any key or tap skips it. Then the
+// usual start lights. (Skipped for red-flag restarts and in headless tests.)
+function startRaceIntro() {
+  const headless = /jsdom/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || '');
+  if (headless || G.introOff || !G.track || G.cars.length < 2) { G.countdown = { phase: 0, t: 1.2 }; return; }
+  G.intro = { t: 0, fly: 4.6, grid: Math.min(7, 3.2 + G.cars.length * 0.16) };
+  const def = G.trackDef, w = G.weather;
+  const round = G.seasonActive && G.seasonData ? 'ROUND ' + ((G.seasonData.round || 0) + 1) : 'ROUND ' + def.round;
+  $('ri-round').textContent = round + '  ·  ' + (def.country || '').toUpperCase();
+  $('ri-title').textContent = def.gp.replace(/GP$/, 'GRAND PRIX').toUpperCase();
+  $('ri-sub').textContent = def.name.toUpperCase() + '  ·  ' + G.raceLaps + ' LAPS  ·  ' + ((w && w.forecast) || 'DRY');
+  $('ri-card').style.display = ''; $('ri-car').classList.add('hidden');
+  $('race-intro').classList.remove('hidden'); document.body.classList.add('intro');
+}
+function endRaceIntro() {
+  if (!G.intro) return;
+  G.intro = null;
+  $('race-intro').classList.add('hidden'); document.body.classList.remove('intro');
+  G.countdown = { phase: 0, t: 1.2 };
+  camHead = null;
+  if (G.player && G.player.mesh) camera.position.copy(G.player.mesh.position).add(new THREE.Vector3(0, 3, 0));
+}
+function introCamera(dt) {
+  const I = G.intro, t = G.track, L = t.length;
+  I.t += dt;
+  if (I.t >= I.fly + I.grid) { endRaceIntro(); return false; }
+  const wrap = d => ((d % L) + L) % L, ss = u => u * u * (3 - 2 * u);
+  const pole = G.cars[0].phys.lapDist;
+  const rel = c => { let r = c.phys.lapDist - pole; if (r > L / 2) r -= L; if (r < -L / 2) r += L; return r; };
+  const relBack = Math.min.apply(null, G.cars.map(rel));
+  const look = new THREE.Vector3();
+  if (I.t < I.fly) {
+    const e = ss(I.t / I.fly);
+    const d = pole + relBack - 420 + 390 * e, k = t.idxAtDist(wrap(d));
+    const pos = t.posAt(k, 24 * (1 - e) + 10 * e);
+    camera.position.set(pos.x, t.py[k] + 40 * (1 - e) + 7 * e, pos.z);
+    const kl = t.idxAtDist(wrap(d + 90 + 40 * e)), pl = t.posAt(kl, 0);
+    camera.lookAt(look.set(pl.x, t.py[kl] + 1, pl.z));
+    camera.fov = 55;
+  } else {
+    const e = ss((I.t - I.fly) / I.grid);
+    if (I.t - I.fly < dt * 1.5) { $('ri-card').style.display = 'none'; $('ri-car').classList.remove('hidden'); }
+    const camD = relBack - 6 + (14 - relBack) * e, k = t.idxAtDist(wrap(pole + camD));
+    const pos = t.posAt(k, t.width / 2 + 3.4);
+    camera.position.set(pos.x, t.py[k] + 2.4, pos.z);
+    const kl = t.idxAtDist(wrap(pole + camD + 7)), pl = t.posAt(kl, -1.5);
+    camera.lookAt(look.set(pl.x, t.py[kl] + 0.6, pl.z));
+    camera.fov = 48;
+    // name the car the camera is passing
+    let best = null, bd = 1e9;
+    G.cars.forEach((c, i) => { const dd = Math.abs(rel(c) - (camD + 6)); if (dd < bd) { bd = dd; best = i; } });
+    if (best != null && I._shown !== best) {
+      I._shown = best;
+      const c = G.cars[best], tm = TEAMS[c.driver.team];
+      $('ri-pos').textContent = 'P' + (best + 1);
+      $('ri-sw').style.background = '#' + tm.color.toString(16).padStart(6, '0');
+      $('ri-code').textContent = c.driver.id;
+      $('ri-name').textContent = c.driver.name.toUpperCase() + '  ·  ' + tm.name.toUpperCase();
+    }
+  }
+  camera.near = NEAR_DEFAULT;
+  camera.updateProjectionMatrix();
+  return true;
+}
+// any key, click or tap skips it
+['keydown', 'pointerdown'].forEach(ev => window.addEventListener(ev, () => { if (G.intro) endRaceIntro(); }, true));
+
 function updateCamera(dt) {
+  if (G.intro && introCamera(dt)) return;
   const p = G.player.view || G.player.phys;   // interpolated pose (smooth at any refresh rate)
   const back = keys['KeyV'] ? -1 : 1; // hold V to look behind
   const sx = Math.sin(p.heading) * back, cz = Math.cos(p.heading) * back;
@@ -5838,7 +5954,7 @@ function frame(now) {
   if (G.state !== 'driving') {
     if (rainMesh) rainMesh.visible = false;
     AUDIO.update(null, rawDt, null, false); // silence engine on pause/menu/results
-    if (!GR.on) renderer.render(scene, camera);   // (the garage draws itself)
+    if (!GR.live) renderer.render(scene, camera);   // (the studio draws itself)
     return;
   }
 
@@ -6945,5 +7061,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 135';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 136';
 })();
