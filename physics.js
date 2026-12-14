@@ -454,7 +454,11 @@ class CarPhysics {
     let limNeg = wall, limPos = wall;      // barrier distance on each side
     if (!this.inPit && typeof pitLaneGeom === 'function' && this.lapDist != null) {
       const g = pitLaneGeom(t), s = pitS(t, this.lapDist);
-      if (s >= g.sEntryEnd - 6 && s <= g.sExitStart + 6) limNeg = Math.min(limNeg, g.wallOff - 0.45);
+      // (BUILD 137: on whichever side this circuit's pit lane is)
+      if (s >= g.sEntryEnd - 6 && s <= g.sExitStart + 6) {
+        if (g.side > 0) limPos = Math.min(limPos, g.wallOff - 0.45);
+        else limNeg = Math.min(limNeg, g.wallOff - 0.45);
+      }
     }
     const lim = lat2 < 0 ? limNeg : limPos;
     this.wallHit = 0;

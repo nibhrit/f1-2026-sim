@@ -18,7 +18,15 @@ function buildPitComplex(track, grp, theme, terrainY) {
   const idxs = [];
   for (let k = i0; ; k = (k + 1) % N) { idxs.push(k); if (k === i1 || idxs.length > N) break; }
   const sOf = k => pitS(track, track.dist[k]);
-  const magOf = k => { const o = pitLaneOffset(track, track.dist[k]); return o == null ? g.edgeOff : -o; };
+  // BUILD 137: the lane is on either side (g.side), and Yas Marina's exit
+  // road changes side under the track: every lateral below is a magnitude on
+  // the lane's side at that point, sgnS(s)
+  const offS = s => { const o = _pitOffAt(g, Math.max(0, Math.min(g.total, s))); return o == null ? g.side * g.edgeOff : o; };
+  const sgnS = s => Math.sign(offS(s)) || g.side;
+  const sgnK = k => sgnS(sOf(k));
+  const magOf = k => Math.abs(offS(sOf(k)));
+  const tun = g.tunnel;
+  const inTun = s => !!tun && s > tun[0] + 0.5 && s < tun[1] - 0.5;
   // 0 on the entry/exit roads, 1 along the straight with the garages
   const straightW = s => _ss(g.sEntryEnd - 6, g.sEntryEnd + 6, s) * (1 - _ss(g.sExitStart - 6, g.sExitStart + 6, s));
   // interpolated point at corridor position s, lateral magnitude lat (pit side)
@@ -31,14 +39,15 @@ function buildPitComplex(track, grp, theme, terrainY) {
     const k2 = (k + 1) % N;
     let seg = ((track.dist[k2] - kd) % L + L) % L || 1;
     const t = Math.max(0, Math.min(1, diff / seg));
-    const a = track.posAt(k, -lat), b = track.posAt(k2, -lat);
+    const sl = sgnS(s) * lat;
+    const a = track.posAt(k, sl), b = track.posAt(k2, sl);
     return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t,
-             y: H(k, -lat) + (H(k2, -lat) - H(k, -lat)) * t, k };
+             y: H(k, sl) + (H(k2, sl) - H(k, sl)) * t, k };
   }
   // local frame at s: X = outward (away from the track), Y = up, Z = along
   function frameAt(s, lat) {
     const p = pointAt(s, lat), k = p.k;
-    const c = track.posAt(k, 0), q = track.posAt(k, -1);
+    const c = track.posAt(k, 0), q = track.posAt(k, sgnS(s));
     let ox = q.x - c.x, oz = q.z - c.z; const ol = Math.hypot(ox, oz) || 1; ox /= ol; oz /= ol;
     let fx = track.tx[k], fz = track.tz[k];
     if (-oz * fx + ox * fz < 0) { fx = -fx; fz = -fz; }      // keep the basis right-handed
@@ -57,11 +66,11 @@ function buildPitComplex(track, grp, theme, terrainY) {
   function ribbon(innerFn, outerFn, mat, lift) {
     const v = [], uv = [], ia = [];
     idxs.forEach((k, i) => {
-      const a = innerFn(k), b = outerFn(k);
-      const pa = track.posAt(k, -a), pb = track.posAt(k, -b);
-      v.push(pa.x, H(k, -a) + lift, pa.z, pb.x, H(k, -b) + lift, pb.z);
+      const a = innerFn(k), b = outerFn(k), sg = sgnK(k);
+      const pa = track.posAt(k, sg * a), pb = track.posAt(k, sg * b);
+      v.push(pa.x, H(k, sg * a) + lift, pa.z, pb.x, H(k, sg * b) + lift, pb.z);
       uv.push(0, i * 0.1, 1, i * 0.1);
-      if (i < idxs.length - 1) { const q = i * 2; ia.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+      if (i < idxs.length - 1 && !inTun(sOf(k)) && !inTun(sOf(idxs[i + 1]))) { const q = i * 2; ia.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
     });
     const gg = new THREE.BufferGeometry();
     gg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(v), 3));
@@ -81,9 +90,9 @@ function buildPitComplex(track, grp, theme, terrainY) {
   {                                           // skirt down to the ground on the outer edge
     const v = [], ia = [];
     idxs.forEach((k, i) => {
-      const o = outerEdge(k), p = track.posAt(k, -o);
-      v.push(p.x, H(k, -o) + 0.06, p.z, p.x, terrainY(p.x, p.z) - 1.5, p.z);
-      if (i < idxs.length - 1) { const q = i * 2; ia.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+      const o = sgnK(k) * outerEdge(k), p = track.posAt(k, o);
+      v.push(p.x, H(k, o) + 0.06, p.z, p.x, terrainY(p.x, p.z) - 1.5, p.z);
+      if (i < idxs.length - 1 && !inTun(sOf(k)) && !inTun(sOf(idxs[i + 1]))) { const q = i * 2; ia.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
     });
     const gg = new THREE.BufferGeometry();
     gg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(v), 3));
@@ -108,11 +117,12 @@ function buildPitComplex(track, grp, theme, terrainY) {
     for (let s = sA; s < sB - 0.01; s += step) {
       const s2 = Math.min(sB, s + step);
       if (dash && Math.floor(s / 3) % 2) continue;
+      if (inTun(s) || inTun(s2) || (tun && sgnS(s) !== sgnS(s2))) continue;
       const a = latFn(s), b = latFn(s2);
       quad(pointAt(s, a - w / 2), pointAt(s2, b - w / 2), pointAt(s2, b + w / 2), pointAt(s, a + w / 2), hex);
     }
   }
-  const magAtS = s => { const o = pitLaneOffset(track, (g.entryStart + s) % L); return o == null ? g.edgeOff : -o; };
+  const magAtS = s => Math.abs(offS(s));
   const WHITE = 0xf2f2f2, YEL = 0xffd12e;
   // pit entry line: splits from the track edge and runs to the pit wall —
   // cross it and you're in the pits
@@ -277,6 +287,29 @@ function buildPitComplex(track, grp, theme, terrainY) {
     put(new THREE.BoxGeometry(0.5, 0.9, 0.5), new THREE.MeshStandardMaterial({ color: 0x111111 }), fr, 0, 3.5, 0);
     put(new THREE.SphereGeometry(0.17, 10, 8), new THREE.MeshBasicMaterial({ color: 0x2bff6a }), fr, -0.26, 3.5, 0);
   }
+  // BUILD 137: a pit exit that goes under the track (Yas Marina): a covered
+  // concrete ramp into the tunnel on the pit side, and out of it on the other
+  if (tun) {
+    const tunM = new THREE.MeshStandardMaterial({ color: night ? 0x3a3f50 : 0xb8bcc4, roughness: 0.8, metalness: 0.05 });
+    const darkM = new THREE.MeshBasicMaterial({ color: 0x050608 });
+    const wHalf = g.laneHalf + 0.9, len = 18, st = 2;
+    const gRoof = new THREE.BoxGeometry(wHalf * 2 + 1.2, 0.6, st + 0.05), gSide = new THREE.BoxGeometry(0.6, 5.0, st + 0.05);
+    const gEnd = new THREE.BoxGeometry(wHalf * 2, 4.6, 0.3);
+    [[tun[0] - len, tun[0], 1], [tun[1], tun[1] + len, -1]].forEach(([s0, s1, dir]) => {
+      for (let s = s0 + st / 2; s < s1; s += st) {
+        const m = magAtS(s), fr = frameAt(s, m);
+        put(gRoof, tunM, fr, 0, 4.9, 0, true);
+        put(gSide, tunM, fr, -wHalf, 2.4, 0, true);
+        put(gSide, tunM, fr, wHalf, 2.4, 0, true);
+      }
+      // the dark end where the lane drops away under the track
+      const sEnd = dir > 0 ? s1 - 0.4 : s0 + 0.4, frE = frameAt(sEnd, magAtS(sEnd));
+      put(gEnd, darkM, frE, 0, 2.3, 0);
+      // portal face over the open end
+      const sOpen = dir > 0 ? s0 + 0.3 : s1 - 0.3, frO = frameAt(sOpen, magAtS(sOpen));
+      put(new THREE.BoxGeometry(wHalf * 2 + 1.2, 1.4, 0.7), tunM, frO, 0, 4.6, 0, true);
+    });
+  }
   if (typeof _mergeStatic === 'function') _mergeStatic(parts, new Set());
   grp.add(parts);
 }
@@ -286,21 +319,39 @@ function buildPitComplex(track, grp, theme, terrainY) {
 // the exit line beyond the exit road: exitLineIn metres inside the track
 // edge (the exit road merges onto the track's edge strip), on to exitBlend
 function pitExitLineMag(g, hw, d) { return hw - (g.exitLineIn || 3); }
-function pitSideBarrierOff(track, k, boff) {
+// sd: which side's barrier (+1 right / -1 left; default the pit side).
+// Returns the signed offset, or null where the garages are the wall.
+function pitSideBarrierOff(track, k, boff, sd) {
   const g = pitLaneGeom(track), s = pitS(track, track.dist[k]);
-  if (s > g.total) return -boff;
+  if (sd == null) sd = g.side;
+  if (s > g.total) return sd * boff;
+  if (g.tunnel && s > g.tunnel[0] && s < g.tunnel[1]) return sd * boff;   // the lane is under the track
+  const o = _pitOffAt(g, s);
+  if ((Math.sign(o) || g.side) !== sd) return sd * boff;                 // the lane is on the other side
   if (s >= g.sEntryEnd && s <= g.sExitStart) {
     if (s >= g.garageS0 - 0.5 && s <= g.garageS1 + 0.5) return null;
-    return -(g.garageOff + 0.6);
+    return sd * (g.garageOff + 0.6);
   }
-  const o = pitLaneOffset(track, track.dist[k]);
-  const out = (o == null ? g.edgeOff : -o) + g.laneHalf + 0.9;
-  return -Math.max(boff, out);
+  return sd * Math.max(boff, Math.abs(o) + g.laneHalf + 0.9);
 }
 
-// true where scenery on the pit side would land in the pit complex
+// true where something at lateral `lat` would land in the pit complex: the
+// lane, its roads and (along the straight) the garages and paddock behind
 function inPitComplex(track, k, lat) {
-  if (lat > 0) return false;
-  const g = pitLaneGeom(track), s = pitS(track, track.dist[k]), L = track.length;
-  return (s <= g.total + 40 || s >= L - 40) && -lat < g.garageOff + 40;
+  const g = pitLaneGeom(track), L = track.length;
+  let s = pitS(track, track.dist[k]);
+  if (s > g.total) {
+    if (s - g.total <= 40) s = g.total;
+    else if (L - s <= 40) s = 0;
+    else return false;
+  }
+  const hw = track.width / 2;
+  if (g.tunnel && s >= g.tunnel[0] - 2 && s <= g.tunnel[1] + 2)
+    return Math.abs(lat) > hw + 0.5 && Math.abs(lat) < g.laneOff + g.laneHalf + 8;
+  const o = _pitOffAt(g, s), sg = Math.sign(o) || g.side, m = lat * sg;
+  if (m <= 0) return false;
+  if (s >= g.sEntryEnd - 10 && s <= g.sExitStart + 10) return m < g.garageOff + 40;
+  // on the entry / exit roads: from the lane's inner edge out past its outer one
+  const mo = Math.abs(o);
+  return m > Math.min(mo - g.laneHalf - 0.6, hw + 1.5) && m < mo + g.laneHalf + 14;
 }

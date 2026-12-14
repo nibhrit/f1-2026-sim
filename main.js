@@ -2750,7 +2750,7 @@ function projWearDue(comp, mul, lapsLeft, owes, lapT) {
 // time lost to a pit stop's lane run on this circuit at lap time `lapT`
 function projPitLoss(lapT) {
   const g = pitLaneGeom(G.track);
-  return Math.max(10, g.total / PIT_LIMIT_V + PROJ.PIT_EXTRA - projFrac(g.entryStart, g.entryStart + g.total) * lapT);
+  return Math.max(10, (g.laneTime || g.total / PIT_LIMIT_V) + PROJ.PIT_EXTRA - projFrac(g.entryStart, g.entryStart + g.total) * lapT);
 }
 // expected lap-time factor from the car and the driver (makeCar/aiPerf's own formulas)
 function projRelPace(c) {
@@ -3500,7 +3500,8 @@ function restorePitState(car, cs) {
   if (car.retired || car.finished) return;
   let st = cs.pitState || null;
   const lat = t.lateral(p.x, p.z, p.trackIdx);
-  if (!st && typeof inPitComplex === 'function' && inPitComplex(t, p.trackIdx, lat) && lat < -(t.width / 2 + 1.0)) {
+  const pSide = typeof pitSideAt === 'function' ? (pitSideAt(t, p.lapDist) || pitLaneGeom(t).side) : -1;
+  if (!st && typeof inPitComplex === 'function' && inPitComplex(t, p.trackIdx, lat) && lat * pSide > t.width / 2 + 1.0) {
     const g = pitLaneGeom(t), sNow = pitS(t, p.lapDist);
     const boxS = (g.boxS && g.boxS[car.driver.team] != null) ? g.boxS[car.driver.team] : g.sBox;
     st = (sNow < boxS - 2 && !car.driveThrough) ? 'entering' : 'exiting';
@@ -4959,35 +4960,72 @@ function endRaceIntro() {
   camHead = null;
   if (G.player && G.player.mesh) camera.position.copy(G.player.mesh.position).add(new THREE.Vector3(0, 3, 0));
 }
-function introCamera(dt) {
-  const I = G.intro, t = G.track, L = t.length;
-  I.t += dt;
-  if (I.t >= I.fly + I.grid) { endRaceIntro(); return false; }
-  const wrap = d => ((d % L) + L) % L, ss = u => u * u * (3 - 2 * u);
+// BUILD 137: the camera rides smooth spline paths built once at the start of
+// the intro. It used to be placed straight from the track's sample points
+// every frame — each step snapped to the next sample (and its normal), which
+// read as a shaky handheld camera. Points are taken every ~18 m, averaged
+// with their neighbours, then run through a centripetal Catmull-Rom curve
+// and followed by arc length, so speed and framing are steady.
+function introPaths() {
+  const t = G.track, L = t.length, hw = t.width / 2;
+  const wrap = d => ((d % L) + L) % L;
   const pole = G.cars[0].phys.lapDist;
   const rel = c => { let r = c.phys.lapDist - pole; if (r > L / 2) r -= L; if (r < -L / 2) r += L; return r; };
   const relBack = Math.min.apply(null, G.cars.map(rel));
-  const look = new THREE.Vector3();
+  const at = (d, lat, h) => { const k = t.idxAtDist(wrap(d)), p = t.posAt(k, lat); return new THREE.Vector3(p.x, t.py[k] + h, p.z); };
+  const smooth = pts => pts.map((p, i) => i === 0 || i === pts.length - 1 ? p.clone()
+    : p.clone().multiplyScalar(0.5).addScaledVector(pts[i - 1], 0.25).addScaledVector(pts[i + 1], 0.25));
+  const curve = pts => new THREE.CatmullRomCurve3(smooth(smooth(pts)), false, 'centripetal');
+  const ss = u => u * u * (3 - 2 * u);
+  // flyover: 420 m out to the back of the grid, high and wide → low and close
+  const f0 = pole + relBack - 420, f1 = pole + relBack - 30, n = 24, fly = [], flyL = [];
+  for (let i = 0; i <= n; i++) {
+    const u = i / n, e = ss(u), d = f0 + (f1 - f0) * u;
+    fly.push(at(d, 24 * (1 - e) + 10 * e, 40 * (1 - e) + 7 * e));
+    flyL.push(at(d + 90 + 40 * e, 0, 1));
+  }
+  // down the grid: from behind the last car to just past pole, alongside
+  const g0 = relBack - 6, g1 = 14, m = Math.max(6, Math.round((g1 - g0) / 6)), grid = [], gridL = [];
+  for (let i = 0; i <= m; i++) {
+    const d = pole + g0 + (g1 - g0) * i / m;
+    grid.push(at(d, hw + 3.4, 2.4)); gridL.push(at(d + 7, -1.5, 0.6));
+  }
+  return { fly: curve(fly), flyL: curve(flyL), grid: curve(grid), gridL: curve(gridL), g0, g1, rel };
+}
+function introCamera(dt) {
+  const I = G.intro;
+  if (!I.paths) {
+    I.paths = introPaths();
+    // build every shader now, while the shot is still, not mid-flyover
+    try { if (renderer && renderer.compile) renderer.compile(scene, camera); } catch (e) {}
+  }
+  // the clock runs on a smoothed frame time: uneven frames (a slow one, a
+  // GC pause) no longer jolt the camera forward — it glides at a steady
+  // pace. The first few frames hold still while everything settles.
+  I.n = (I.n || 0) + 1;
+  // (the first frame after a session starts can report a negative time — the
+  // clock is reset mid-frame — which ran the spline backwards off its start)
+  const d0 = Math.max(0, Math.min(dt || 0, 0.05));
+  I.dtS = I.dtS == null ? 1 / 60 : I.dtS + (d0 - I.dtS) * 0.06;
+  if (I.n > 4) I.t += I.dtS;
+  if (I.t >= I.fly + I.grid) { endRaceIntro(); return false; }
+  const P = I.paths, ss = u => u * u * (3 - 2 * u);
+  const look = I._look || (I._look = new THREE.Vector3());
   if (I.t < I.fly) {
-    const e = ss(I.t / I.fly);
-    const d = pole + relBack - 420 + 390 * e, k = t.idxAtDist(wrap(d));
-    const pos = t.posAt(k, 24 * (1 - e) + 10 * e);
-    camera.position.set(pos.x, t.py[k] + 40 * (1 - e) + 7 * e, pos.z);
-    const kl = t.idxAtDist(wrap(d + 90 + 40 * e)), pl = t.posAt(kl, 0);
-    camera.lookAt(look.set(pl.x, t.py[kl] + 1, pl.z));
+    const e = ss(Math.max(0, Math.min(1, I.t / I.fly)));
+    camera.position.copy(P.fly.getPointAt(e));
+    look.copy(P.flyL.getPointAt(e));
     camera.fov = 55;
   } else {
-    const e = ss((I.t - I.fly) / I.grid);
-    if (I.t - I.fly < dt * 1.5) { $('ri-card').style.display = 'none'; $('ri-car').classList.remove('hidden'); }
-    const camD = relBack - 6 + (14 - relBack) * e, k = t.idxAtDist(wrap(pole + camD));
-    const pos = t.posAt(k, t.width / 2 + 3.4);
-    camera.position.set(pos.x, t.py[k] + 2.4, pos.z);
-    const kl = t.idxAtDist(wrap(pole + camD + 7)), pl = t.posAt(kl, -1.5);
-    camera.lookAt(look.set(pl.x, t.py[kl] + 0.6, pl.z));
+    const e = ss(Math.max(0, Math.min(1, (I.t - I.fly) / I.grid)));
+    if (!I._gridShown) { I._gridShown = true; $('ri-card').style.display = 'none'; $('ri-car').classList.remove('hidden'); }
+    camera.position.copy(P.grid.getPointAt(e));
+    look.copy(P.gridL.getPointAt(e));
     camera.fov = 48;
     // name the car the camera is passing
+    const camD = P.g0 + (P.g1 - P.g0) * e;
     let best = null, bd = 1e9;
-    G.cars.forEach((c, i) => { const dd = Math.abs(rel(c) - (camD + 6)); if (dd < bd) { bd = dd; best = i; } });
+    G.cars.forEach((c, i) => { const dd = Math.abs(P.rel(c) - (camD + 6)); if (dd < bd) { bd = dd; best = i; } });
     if (best != null && I._shown !== best) {
       I._shown = best;
       const c = G.cars[best], tm = TEAMS[c.driver.team];
@@ -4997,6 +5035,8 @@ function introCamera(dt) {
       $('ri-name').textContent = c.driver.name.toUpperCase() + '  ·  ' + tm.name.toUpperCase();
     }
   }
+  camera.up.set(0, 1, 0);
+  camera.lookAt(look);
   camera.near = NEAR_DEFAULT;
   camera.updateProjectionMatrix();
   return true;
@@ -5368,7 +5408,9 @@ function pitEntryRoad(g, wg) {
   // the speed-limit line, at a firm (not maximum) deceleration
   const decIn = Math.max(8, 20 * (0.35 + 0.65 * (wg == null ? 1 : wg)));
   const limLine = Math.max(10, g.sEntryEnd - 6);
-  return { decIn, limLine, v0: Math.sqrt(PIT_LIMIT_V * PIT_LIMIT_V + 2 * decIn * limLine) };
+  // (BUILD 137: and no faster than the entry road's own bends allow)
+  const vRoad = typeof pitCurveSpeed === 'function' && g.vCurve ? pitCurveSpeed(g, 0, wg) : 1e9;
+  return { decIn, limLine, v0: Math.min(vRoad, Math.sqrt(PIT_LIMIT_V * PIT_LIMIT_V + 2 * decIn * limLine)) };
 }
 function pitApproachTarget(c) {
   const g = pitLaneGeom(G.track), ld = c.phys.lapDist, L = G.track.length;
@@ -5395,7 +5437,7 @@ function pitApproachTarget(c) {
   // last corner too once inside ~160 m (part of the way, at a touch under
   // racing speed — a full move across a corner put cars in the wall in the wet)
   let lane = null, vCap = Math.sqrt(road.v0 * road.v0 + 2 * dec * toEntry);
-  if (straight) lane = -(g.edgeOff - 0.6);
+  if (straight) lane = g.side * (g.edgeOff - 0.6);
   else if (toEntry < 160 && !apexAhead) {
     // ...and only as the corner opens out: still loaded up in it (here or in
     // the next ~30 m) stay near the racing line, fading over to the pit side
@@ -5403,7 +5445,7 @@ function pitApproachTarget(c) {
     let kNear = 0;
     for (let j = 0; j * segM <= 30; j++) kNear = Math.max(kNear, Math.abs(t.curv[(k + j) % t.n]));
     const f = Math.max(0, Math.min(1, (0.012 - kNear) / 0.006));
-    const rlk = t._raceLine ? t._raceLine[k] : 0, tgt = -(g.edgeOff - 0.6) * 0.6;
+    const rlk = t._raceLine ? t._raceLine[k] : 0, tgt = g.side * (g.edgeOff - 0.6) * 0.6;
     lane = rlk + (tgt - rlk) * f;
     vCap = Math.min(vCap, c.phys.speed > 30 ? c.phys.speed * 0.995 : 1e9);
   }
@@ -5417,7 +5459,7 @@ function pitLineStart(g, t) {
   let s0 = g.sEntryEnd;
   for (let s = 0; s < g.sEntryEnd; s += 1) {
     const o = pitLaneOffset(t, (g.entryStart + s) % t.length);
-    const mag = o == null ? g.edgeOff : -o;
+    const mag = o == null ? g.edgeOff : Math.abs(o);
     if (mag - g.laneHalf - 0.15 > hw + 0.12) { s0 = s; break; }
   }
   return (g._line0 = s0);
@@ -5948,7 +5990,7 @@ let acc = 0;
 
 function frame(now) {
   requestAnimationFrame(frame);
-  const rawDt = Math.min(0.1, (now - lastT)/1000);
+  const rawDt = Math.max(0, Math.min(0.1, (now - lastT)/1000));   // (never negative: lastT is reset mid-frame at a session start)
   lastT = now;
   GFX.tick(rawDt);
   if (G.state !== 'driving') {
@@ -6014,6 +6056,9 @@ function frame(now) {
     y = Math.max(y, roadY - 0.5);
     c.mesh.userData.groundY = y;                // for the height-aware collision check
     c.mesh.position.set(p.x, y, p.z);
+    // BUILD 137: out of sight while it's under the track (Yas Marina's pit exit tunnel)
+    const tunNow = !!(c.pitState && typeof pitInTunnel === 'function' && pitInTunnel(trk, c.phys.lapDist));
+    if (tunNow !== !!c._inTun) { c._inTun = tunNow; if (!c.retired) c.mesh.visible = !tunNow; }
     c.mesh.rotation.order = 'YXZ';
     c.mesh.rotation.y = p.heading;
     // Pitch and roll from the road under the axles and wheels (BUILD 120):
@@ -6158,7 +6203,12 @@ function pitInput(c, dt) {
   // each team stops at its own box in the working lane
   const boxS = (g.boxS && g.boxS[c.driver.team] != null) ? g.boxS[c.driver.team] : g.sBox;
   let aheadTgt = pitCarOffset(t, aheadDist, c.driveThrough ? null : boxS);
-  if (aheadTgt == null) aheadTgt = -g.edgeOff;
+  if (aheadTgt == null) {
+    // just out of the corridor: hold the edge of the side the exit road came
+    // in on (Yas Marina's comes up on the other side of the track)
+    const sA = pitS(t, aheadDist);
+    aheadTgt = (sA > g.total && sA < g.total + 300 ? (g.exitSide || g.side) : g.side) * g.edgeOff;
+  }
   const kAhead = (p.trackIdx + Math.ceil(lookM / (t.length / t.n))) % t.n;
   const target = t.posAt(kAhead, aheadTgt);
   let da = Math.atan2(target.x - p.x, target.z - p.z) - p.heading;
@@ -6207,6 +6257,18 @@ function pitInput(c, dt) {
     return { throttle: 0, brake: 0, steer: 0 };
   }
   let vTarget = PIT_LIMIT_V; // pit speed limit (auto-enforced)
+  // BUILD 137: the limit runs between the speed-limit lines; past the exit
+  // one the car accelerates away along the exit road (they're long at some
+  // circuits — Monza's runs most of the way to the first chicane), and on
+  // either road it takes the bends at a speed they allow
+  const sHere = pitS(t, p.lapDist);
+  const wgHere = typeof wetGrip === 'function' ? wetGrip(p.compound, TRACK_WETNESS) : 1;
+  const limOutS = Math.min(g.total, g.sExitStart + 6);
+  const freeExit = c.pitState === 'exiting' && sHere > limOutS && sHere <= g.total + 2;
+  // ...and on a long entry road it keeps its speed until it brakes for the limit
+  const freeEntry = c.pitState === 'entering' && sHere < Math.max(10, g.sEntryEnd - 6) - 12;
+  if (freeExit) vTarget = 90;
+  if (g.vCurve && sHere <= g.total) vTarget = Math.min(vTarget, pitCurveSpeed(g, sHere + Math.max(2, p.speed * 0.35), wgHere));
   if (c.pitState === 'entering') {
     const sNow = pitS(t, p.lapDist);
     // still on the entry road: brake down to the limit by the speed-limit line
@@ -6219,10 +6281,11 @@ function pitInput(c, dt) {
     const mate = (G.cars || []).find(o => o !== c && o.driver.team === c.driver.team && o.pitState === 'stopped');
     const stopAt = mate ? boxS - 7.5 : boxS;
     const dBox = Math.max(0, stopAt - sNow);      // distance to the stop point
-    vTarget = Math.min(entryRamp, Math.sqrt(2 * 4.5 * dBox));   // (BUILD 128: slow enough to turn into the box)
+    const vRoadE = g.vCurve ? pitCurveSpeed(g, sLook, wgE) : 1e9;
+    vTarget = Math.min(entryRamp, vRoadE, Math.sqrt(2 * 4.5 * dBox));   // (BUILD 128: slow enough to turn into the box)
     // a drive-through never stops: stay at pit speed and rejoin
     if (c.driveThrough) {
-      vTarget = entryRamp;
+      vTarget = Math.min(entryRamp, vRoadE);
       if (sNow > g.sExitStart && sNow <= g.total) c.pitState = 'exiting';
     } else if (mate && sNow >= stopAt - 1.5 && sNow <= g.total) {
       p.speed = Math.max(0, p.speed - 9 * dt);  // waiting for the team-mate
@@ -6275,6 +6338,7 @@ function pitInput(c, dt) {
   }
   let throttle = 0, brake = 0;
   if (p.speed > vTarget + 0.5) brake = Math.min(1, (p.speed - vTarget) * 0.3);
+  else if ((freeExit || freeEntry) && p.speed < Math.min(vTarget, 85) - 0.8) throttle = Math.min(1, 0.5 + (Math.min(vTarget, 85) - p.speed) * 0.1);   // along the entry / exit road
   else if (p.speed < Math.min(vTarget, PIT_LIMIT_V) - 0.8) throttle = 0.7;   // (never accelerate past the limit in the lane)
   return { throttle, brake, steer };
 }
@@ -6632,7 +6696,7 @@ function recoverToPits(c, why) {
   const p = c.phys, t = G.track, g = pitLaneGeom(t);
   const boxS = (g.boxS && g.boxS[c.driver.team] != null) ? g.boxS[c.driver.team] : g.sBox;
   const k = t.idxAtDist((g.entryStart + boxS) % t.length);
-  const pos = t.posAt(k, -g.workOff);
+  const pos = t.posAt(k, g.side * g.workOff);
   p.x = pos.x; p.z = pos.z; p.heading = Math.atan2(t.tx[k], t.tz[k]);
   p.trackIdx = k; p._syncProgress(true);
   p.speed = 0; p.vLatDrift = 0; p.locked = false; p.steer = 0;
@@ -6856,7 +6920,7 @@ function stepSim(dt) {
         if (c._exitWatch) {
           const d = sP - pg.total;
           if (d < -2 || d > (pg.exitBlend || 0)) c._exitWatch = false;
-          else if (d > 0 && latP > -pitExitLineMag(pg, G.track.width / 2, d) + 0.3) {
+          else if (d > 0 && latP * (pg.exitSide || pg.side) < pitExitLineMag(pg, G.track.width / 2, d) - 0.3) {
             c._exitWatch = false;
             if (G.mode === 'race' && G.raceStarted) addPenalty(c, 5, 'crossing the pit exit line');
           }
@@ -6870,9 +6934,13 @@ function stepSim(dt) {
           const toE = (((pg.entryStart - c.phys.lapDist) % G.track.length) + G.track.length) % G.track.length;
           if (toE < 450 && toE > 50 && !c._entryHint) { c._entryHint = true; showBanner('BOX — MOVE TO THE PIT SIDE BEFORE THE ENTRY LINE', 2.4, '#ffd12e'); }
         } else c._entryHint = false;
-        if (sP <= l0 + 3) { if (latP < -(G.track.width / 2 - 2.6)) c._pitSideOK = true; }
+        const latS = latP * pg.side;               // (BUILD 137: toward this circuit's pit side)
+        if (sP <= l0 + 3) { if (latS > G.track.width / 2 - 2.6) c._pitSideOK = true; }
         else if (sP > pg.total) c._pitSideOK = false;
-        if (sP < pg.sEntryEnd && latP < -(G.track.width / 2 + 1.0)) {
+        // over the line and into the entry road (it can run a long way beside
+        // the track, so being off the track on that side isn't enough)
+        const oE = sP < pg.sEntryEnd ? pitLaneOffset(G.track, c.phys.lapDist) : null;
+        if (sP < pg.sEntryEnd && latS > G.track.width / 2 + 1.0 && (oE == null || latS > Math.abs(oE) - pg.laneHalf - 1.2)) {
           if (!c._pitSideOK && G.mode === 'race' && G.raceStarted) addPenalty(c, 5, 'crossing the pit entry line');
           c._pitSideOK = false;
           c.pitArmed = true; c.pitArmLap = null;
@@ -6886,7 +6954,7 @@ function stepSim(dt) {
         }
       }
       if (c.pitArmed && !c.pitState && (c.pitArmLap == null || c.phys.lap >= c.pitArmLap)
-          && pitS(G.track, c.phys.lapDist) < pg.sEntryEnd * 0.6) {
+          && pitS(G.track, c.phys.lapDist) < Math.min(pg.sEntryEnd * 0.6, pitLineStart(pg, G.track) + 25)) {
         if (c.ai) { c.ai.laneOverride = null; c.ai.speedCap = null; }
         c.pitState = 'entering';
         c.pitLaneStart = G.simTime; // start the pit-lane clock
@@ -7061,5 +7129,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 136';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 137';
 })();

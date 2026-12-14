@@ -43,6 +43,9 @@ function _scTurn(track, f) {
 // ---------------------------------------------------------------------------
 function _scPlan(track) {
   const id = track.def.id, hw = track.width / 2;
+  // which side the pit lane is on (BUILD 137: per circuit) — the main stand
+  // faces it from the other side
+  const pitSd = typeof pitLaneGeom === 'function' ? pitLaneGeom(track).side : -1;
   const P = { water: [], marks: [] };
   const mid = (a, b) => ({ x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 });
   const add = (o) => { P.marks.push(o); return o; };
@@ -85,16 +88,16 @@ function _scPlan(track) {
         if (_scDist(track, q.x, q.z) > 70) add({ type: 'coaster', x: q.x, z: q.z, h: q.h, y: q.y, r: 55 });
         break; }
     }
-    add(_scStandAt(track, 0.995, 1, 130));
+    add(_scStandAt(track, 0.995, -pitSd, 130));
   } else if (id === 'italy') {
     // the podium that hangs over the main straight, the old Sopraelevata
     // banking in the park, and the big stands at Rettifilo and Parabolica
-    const pd = _scAt(track, 0.012, -(hw + 14));
-    add({ type: 'podium', x: pd.x, z: pd.z, h: pd.h, y: pd.y, r: 16 });
+    const pd = _scAt(track, 0.012, pitSd * (hw + 14));
+    add({ type: 'podium', x: pd.x, z: pd.z, h: pd.h, y: pd.y, r: 16, dir: -pitSd });
     const ins = _scInside(track, 0.06);
     const bk = _scAt(track, 0.07, ins * 95);
     if (_scDist(track, bk.x, bk.z) > 60) add({ type: 'banking', x: bk.x, z: bk.z, h: bk.h, y: bk.y, r: 140, side: ins });
-    add(_scStandAt(track, 0.995, 1, 160));
+    add(_scStandAt(track, 0.995, -pitSd, 160));
     add(_scStandAt(track, 0.155, -_scTurn(track, 0.155), 90));
     add(_scStandAt(track, 0.88, -_scTurn(track, 0.88), 110));
   } else if (id === 'britain') {
@@ -102,7 +105,7 @@ function _scPlan(track) {
     // wartime hangars along Hangar Straight (it was RAF Silverstone)
     P.wing = true;
     for (const f of [0.06, 0.16, 0.35, 0.53, 0.65, 0.85, 0.95]) add(_scStandAt(track, f, -_scTurn(track, f), 95));
-    add(_scStandAt(track, 0.995, 1, 140));
+    add(_scStandAt(track, 0.995, -pitSd, 140));
     const hs = _scInside(track, 0.78);
     for (let i = 0; i < 3; i++) {
       const p = _scAt(track, 0.765 + i * 0.012, hs * 120);
@@ -113,7 +116,7 @@ function _scPlan(track) {
     add(_scStandAt(track, 0.165, -_scTurn(track, 0.165), 110));
     add(_scStandAt(track, 0.05, -_scTurn(track, 0.05), 90));
     add(_scStandAt(track, 0.965, -_scTurn(track, 0.965), 80));
-    add(_scStandAt(track, 0.995, 1, 120));
+    add(_scStandAt(track, 0.995, -pitSd, 120));
   }
   // BUILD 104: a stand is a 60-160 m long box. Only its CENTRE used to be
   // checked, so at a corner (or where another part of the lap runs close)
@@ -196,7 +199,9 @@ function prepareScenery(track, theme) {
       const g = pitLaneGeom(track);
       for (let s2 = 0; s2 <= g.total; s2 += 8) {
         const k = track.idxAtDist((g.entryStart + s2) % track.length);
-        for (let lat = 0; lat <= g.garageOff + 40; lat += 8) { const p = track.posAt(k, -lat); road.add(key(Math.round(p.x / C), Math.round(p.z / C))); }
+        const o = _pitOffAt(g, s2), sg = Math.sign(o) || g.side;
+        const out = (s2 >= g.sEntryEnd - 10 && s2 <= g.sExitStart + 10) ? g.garageOff + 40 : Math.abs(o) + g.laneHalf + 14;
+        for (let lat = 0; lat <= out; lat += 8) { const p = track.posAt(k, sg * lat); road.add(key(Math.round(p.x / C), Math.round(p.z / C))); }
       }
     }
     const cells = new Set(), seeds = P.waterSeeds || [P.water[0]];
@@ -352,8 +357,9 @@ function buildScenery(track, grp, theme, H) {
       const y0 = m.y;
       const base = loc(m, 0, 0, y0 + 9); put(new THREE.BoxGeometry(10, 18, 6), steel, base[0], base[1], base[2], m.h, true);
       // the arm reaches across the pit wall toward the middle of the track
-      const arm = loc(m, 0, (hw + 14) * 0.65, y0 + 16); put(new THREE.BoxGeometry(14, 2, (hw + 14) * 1.3), red, arm[0], arm[1], arm[2], m.h + Math.PI / 2, true);
-      const rail = loc(m, 0, (hw + 14) * 0.65, y0 + 17.6); put(new THREE.BoxGeometry(14.2, 1.2, (hw + 14) * 1.3), M(0xeeeeee), rail[0], rail[1], rail[2], m.h + Math.PI / 2);
+      const reach = (hw + 14) * 0.65 * (m.dir || 1);
+      const arm = loc(m, 0, reach, y0 + 16); put(new THREE.BoxGeometry(14, 2, (hw + 14) * 1.3), red, arm[0], arm[1], arm[2], m.h + Math.PI / 2, true);
+      const rail = loc(m, 0, reach, y0 + 17.6); put(new THREE.BoxGeometry(14.2, 1.2, (hw + 14) * 1.3), M(0xeeeeee), rail[0], rail[1], rail[2], m.h + Math.PI / 2);
     } else if (m.type === 'banking') {
       // the 1955 Sopraelevata: a steep (~38°) concrete banking on columns,
       // weathered and half-hidden in the park
@@ -394,7 +400,7 @@ function buildScenery(track, grp, theme, H) {
     for (let s = g.garageS0 - 20; s <= g.garageS1 + 20; s += 4) {
       const k = track.idxAtDist((g.entryStart + s) % L);
       const t = Math.min(1, Math.min(s - g.garageS0 + 20, g.garageS1 + 20 - s) / 30);   // tapered ends
-      const a = track.posAt(k, -(g.garageOff - 3)), b = track.posAt(k, -(g.garageOff + 22));
+      const a = track.posAt(k, g.side * (g.garageOff - 3)), b = track.posAt(k, g.side * (g.garageOff + 22));
       const y = track.py[k];
       // the wing profile: a raised leading edge over the pit lane, sloping back
       v.push(a.x, y + 13 + 5 * t, a.z, b.x, y + 15 + 2 * t, b.z);

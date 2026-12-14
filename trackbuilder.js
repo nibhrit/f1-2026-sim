@@ -1833,10 +1833,12 @@ function buildTrackScene(track, scene, themeName) {
   // racing line, so they're the only tagged casters
   // barrier faces run from 6 m below the road down into the ground, so there
   // is never a gap beneath them to see other parts of the circuit through
-  const wallA = wallStrip(boff, -6, 1.1, barrierMat, 0.35);
   // pit side: the barrier steps out around the pit lane, and the garages
-  // themselves form the wall along the boxes
-  const pitBar = k => pitSideBarrierOff(track, k, boff);
+  // themselves form the wall along the boxes (BUILD 137: on whichever side
+  // the lane is — and both, where an exit road crosses under the track)
+  const pitBarR = k => pitSideBarrierOff(track, k, boff, 1);
+  const pitBar = k => pitSideBarrierOff(track, k, boff, -1);
+  const wallA = wallStrip(boff, -6, 1.1, barrierMat, 0.35, pitBarR);
   const wallB = wallStrip(-boff, -6, 1.1, barrierMat, 0.35, pitBar);
   wallA.userData.caster = true; wallB.userData.caster = true;
   grp.add(wallA); grp.add(wallB);
@@ -1848,7 +1850,7 @@ function buildTrackScene(track, scene, themeName) {
     for (let y=0;y<=h;y+=10) { ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(w,y); ctx.stroke(); }
   });
   const fenceMat = new THREE.MeshBasicMaterial({ map: fenceTex, transparent: true, side: THREE.DoubleSide, depthWrite: false });
-  grp.add(wallStrip(boff, 1.1, 3.4, fenceMat, 0.5));
+  grp.add(wallStrip(boff, 1.1, 3.4, fenceMat, 0.5, pitBarR));
   grp.add(wallStrip(-boff, 1.1, 3.4, fenceMat, 0.5, pitBar));
 
   // --- sky dome ---
@@ -2292,6 +2294,41 @@ function buildTrackScene(track, scene, themeName) {
 }
 
 // ---------- pit lane geometry ----------
+// BUILD 137: where each circuit's real pit lane is, from the circuit maps.
+// side: +1 = on the driver's right as the cars run, -1 = on the left.
+// a: where the pit entry road leaves the track; b: where the exit road
+// rejoins it — metres from the start line (a before it, b after it), set
+// against the corners of this game's version of each circuit.
+// xb: how far the pit exit line runs on along the track (default 120 m;
+// shorter where the exit road ends at a corner). tunnel: Yas Marina's exit
+// dives under the track and comes up on the other side [from, to]. gar: the
+// stretch the garages stand along, where the default doesn't fit.
+const PIT_LAYOUT = {
+  australia:   { side:  1, a: -475, b: 260 },            // in just before the final corner, out before T1
+  china:       { side:  1, a: -235, b: 450 },            // straight on at T16, long exit road toward T1
+  japan:       { side:  1, a: -450, b: 430 },            // in through the chicane, out before T1
+  bahrain:     { side:  1, a: -420, b: 430 },            // inside the final corner, out before T1
+  saudi:       { side: -1, a: -260, b: 600, xb: 60 },    // LEFT: out past T1, round the outside of T2
+  miami:       { side:  1, a: -400, b: 390, xb: 60 },    // in between T18 and T19, out after T1 at T2
+  canada:      { side: -1, a: -480, b: 400, xb: 60 },    // LEFT: in at the final chicane, out after T2
+  monaco:      { side:  1, a: -400, b: 205, xb: 50 },    // in after Rascasse inside Noghes, out after Ste Devote
+  spain:       { side:  1, a: -290, b: 430 },            // in before the final corner, out before T1
+  austria:     { side:  1, a: -430, b: 455, xb: 50 },    // in between T9 and T10, out at T1 on the inside
+  britain:     { side:  1, a: -600, b: 520, xb: 60 },    // in before Vale, inside Club; out after Abbey
+  belgium:     { side:  1, a: -280, b: 470, xb: 60 },    // in at the Bus Stop, out after La Source
+  hungary:     { side:  1, a: -390, b: 420 },            // inside T14, out before T1
+  netherlands: { side:  1, a: -320, b: 485, xb: 50, gar: [-285, -70] },   // in on the straight, out inside Tarzan (boxes before the line: the Hugenholtz loop runs close behind the paddock here)
+  italy:       { side:  1, a: -480, b: 720 },            // in after Parabolica, out before the first chicane
+  madrid:      { side:  1, a: -380, b: 420, xb: 60 },    // in after T22, out after T3
+  azerbaijan:  { side:  1, a: -400, b: 300, xb: 60 },    // in on the main straight, out after T1
+  singapore:   { side: -1, a: -390, b: 300, xb: 50 },    // LEFT: in before T18, out at T1
+  usa:         { side: -1, a: -165, b: 650, xb: 50 },    // LEFT: in inside T20, out at T1 on the inside
+  mexico:      { side:  1, a: -540, b: 200 },            // in at the final corner, out early on the straight
+  brazil:      { side: -1, a: -680, b: 520, xb: 60 },    // LEFT: in on the climb, out after T2 at Curva do Sol
+  vegas:       { side: -1, a: -280, b: 230, xb: 60 },    // LEFT: in inside T17, out after T1
+  qatar:       { side:  1, a: -640, b: 350 },            // in after T16, out before T1
+  abudhabi:    { side:  1, a: -170, b: 780, xb: 40, tunnel: [470, 535] },   // out under the track after T1, up on the LEFT
+};
 // The lane is an offset corridor on the pit side (negative lateral) running
 // along the final straight: the car peels off the track before the line, runs
 // past the garages behind a pit wall, stops in its box, and rejoins. Modelled
@@ -2316,18 +2353,43 @@ function pitLaneGeom(track) {
   // a car can move across to the pit side on the straight rather than at the
   // exit of the corner (Hungary's entry used to begin 12m after T14)
   const lead = Math.min(60, back * 0.35);
-  let a = -Math.max(0, back - lead), b = Math.max(0, fwd - 12);
+  const sA = -Math.max(0, back - lead), sB = Math.max(0, fwd - 12);   // the straight
+  let a = sA, b = sB;
   if (a < -300) a = -300;                       // long straights: don't start miles back
   if (b - a > 430) b = a + 430;                 // real pit lanes run ~350-450m
   if (b - a < 200) { b = a + 200; }             // floor (no track is this short; safety)
-  const total = b - a;
-  const entryLen = Math.min(75, total * 0.20), exitLen = Math.min(70, total * 0.18);
+  // BUILD 137: each circuit's real pit lane — which side of the track it is
+  // on, where its entry road leaves the track and where its exit road comes
+  // back (PIT_LAYOUT). The garages and the pit wall stay on the straight
+  // part around the line; the entry and exit roads run on past it, through
+  // corners if that's where the real ones go.
+  const lay = (track.def && typeof PIT_LAYOUT !== 'undefined' && PIT_LAYOUT[track.def.id]) || null;
+  const side = lay && lay.side ? lay.side : -1;
+  let A = a, B = b;
+  if (lay) {
+    A = Math.min(lay.a, -60); B = Math.max(lay.b, 60);
+    // garages: on the straight inside [A, B], leaving each road room to turn
+    a = Math.max(sA, A + 70); b = Math.min(sB, B - 60);
+    if (lay.gar) { a = Math.max(A + 40, lay.gar[0]); b = Math.min(B - 40, lay.gar[1]); }   // placed by hand
+    if (b - a > 330) {                          // ~330 m of lane past the boxes, around the line
+      const mid = Math.max(a + 165, Math.min(b - 165, 10));
+      a = mid - 165; b = mid + 165;
+    }
+    if (b - a < 200) {                          // a short straight: widen inside the corridor
+      const need = 200 - (b - a);
+      a = Math.max(A + 40, a - need / 2); b = Math.min(B - 40, a + 200);
+    }
+  }
+  const total = B - A;
+  const entryLen = lay ? a - A : Math.min(75, total * 0.20);
+  const exitLen = lay ? B - b : Math.min(70, total * 0.18);
   const sExitStart = total - exitLen;
   // the box sits at the line where possible, otherwise as close as the lane allows
-  const sBox = Math.max(entryLen + 30, Math.min(sExitStart - 40, -a));
-  const entryStart = ((a % L) + L) % L;
+  const sBox = Math.max(entryLen + 30, Math.min(sExitStart - 40, -A));
+  const entryStart = ((A % L) + L) % L;
   const at = s => (entryStart + s) % L;
   track._pitG = {
+    side,                                     // +1 = right of the track, -1 = left
     laneOff:  hw + 5.5,                       // lane centreline, pit side
     laneHalf: 2.6,                            // half-width of the paved lane
     wallOff:  hw + 2.2,                       // pit wall between track and lane
@@ -2338,12 +2400,13 @@ function pitLaneGeom(track) {
     total, sEntryEnd: entryLen, sBox, sExitStart, sExitEnd: total,
     // BUILD 124: the pit exit line runs on along the track edge past the end
     // of the exit road — a rejoining car stays on its pit side until it ends
-    exitBlend: 120, exitLineIn: 3.0,
+    exitBlend: lay && lay.xb != null ? lay.xb : 120, exitLineIn: 3.0,
     // absolute lap distances, for drawing and markers
     entryStart, entryEnd: at(entryLen), boxDist: at(sBox), exitStart: at(sExitStart), exitEnd: at(total),
     // working lane (where the boxes are) between the fast lane and the garages
     workOff:  hw + 10.8, workHalf: 2.7, garageOff: hw + 14.2,
   };
+  _pitLaneProfile(track, track._pitG, lay, A);
   // one box per team along the straight part of the lane, in front of its
   // garage (order ~ last year's constructors' standings, leader nearest the exit)
   const G_ = track._pitG, straight = sExitStart - entryLen, nT = PIT_TEAM_ORDER.length;
@@ -2357,6 +2420,137 @@ function pitLaneGeom(track) {
 
 const PIT_TEAM_ORDER = ['mclaren','mercedes','redbull','ferrari','williams','racingbulls','aston','haas','audi','alpine','cadillac'];
 
+// point at lap distance d (interpolated between samples), lateral offset lat
+function _pitPt(track, d, lat) {
+  const L = track.length, N = track.n;
+  d = ((d % L) + L) % L;
+  const k1 = track.idxAtDist(d), k0 = (k1 - 1 + N) % N;
+  const seg = ((track.dist[k1] - track.dist[k0]) % L + L) % L || 1;
+  const t = Math.max(0, Math.min(1, (((d - track.dist[k0]) % L + L) % L) / seg));
+  const a = track.posAt(k0, lat), b = track.posAt(k1, lat);
+  return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+}
+
+// BUILD 137: the lane's signed lateral offset along the corridor (1 m steps),
+// and the speed a car can carry along it. Through a bend whose inside is the
+// lane's side the lane is pulled in toward the track (to 0.55 x the radius
+// out, never closer than 1.3 m off the track edge), so the offset path never folds back on itself; the pull is
+// spread out along the lane so it eases in and out of the corner.
+function _pitLaneProfile(track, g, lay, A) {
+  const L = track.length, N = track.n, T = g.total, n = Math.ceil(T) + 1, hw = track.width / 2;
+  const segM = L / N, span = Math.max(1, Math.ceil(12 / segM)), ch = Math.max(2, Math.round(12 / segM));
+  const rIn = Math.min(75, g.sEntryEnd), rOut = Math.min(70, T - g.sExitStart);
+  const tun = lay && lay.tunnel ? [lay.tunnel[0] - A, lay.tunnel[1] - A] : null;
+  const nominal = s => {
+    if (s < rIn) return g.edgeOff + (g.laneOff - g.edgeOff) * _ss(0, rIn, s);
+    if (s > T - rOut) return g.laneOff + (g.edgeOff - g.laneOff) * _ss(T - rOut, T, s);
+    return g.laneOff;
+  };
+  // the bend's real radius, from the centreline points themselves (3-point
+  // circle over ±6 m) — the tightest within ±12 m
+  const kG = new Float32Array(N), cj = Math.max(1, Math.round(6 / segM));
+  for (let k = 0; k < N; k++) {
+    const a = (k - cj + N) % N, c = (k + cj) % N;
+    const abx = track.px[k] - track.px[a], abz = track.pz[k] - track.pz[a], bcx = track.px[c] - track.px[k], bcz = track.pz[c] - track.pz[k];
+    const acx = track.px[c] - track.px[a], acz = track.pz[c] - track.pz[a];
+    const den = Math.hypot(abx, abz) * Math.hypot(bcx, bcz) * Math.hypot(acx, acz);
+    kG[k] = Math.max(Math.abs(track.curv[k]), den > 1e-6 ? 2 * Math.abs(abx * bcz - abz * bcx) / den : 0);
+  }
+  const nom = new Float32Array(n), cap = new Float32Array(n), sgn = new Float32Array(n);
+  const open = g.laneOff + 2;
+  for (let i = 0; i < n; i++) {
+    const k = track.idxAtDist(g.entryStart + i);
+    let km = 0;
+    for (let j = -span; j <= span; j++) km = Math.max(km, kG[(k + j + N) % N]);
+    const ka = (k - ch + N) % N, kb = (k + ch) % N;
+    const mx = (track.px[ka] + track.px[kb]) / 2 - track.px[k], mz = (track.pz[ka] + track.pz[kb]) / 2 - track.pz[k];
+    const inside = Math.sign(mx * track.nx[k] + mz * track.nz[k]);
+    const sd = tun && i > (tun[0] + tun[1]) / 2 ? -g.side : g.side;
+    sgn[i] = sd;
+    nom[i] = nominal(i);
+    cap[i] = (km > 1e-5 && inside === sd) ? Math.min(open, Math.max(0.55 / km, hw + 1.3)) : open;
+  }
+  // ease the pull-in along the lane: min over ±20 m, then two ±10 m averages
+  // (never above the cap anywhere it applies)
+  const spread = (src, r, mode) => {
+    const out = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      let acc = mode === 'min' ? Infinity : 0, c = 0;
+      for (let j = Math.max(0, i - r); j <= Math.min(n - 1, i + r); j++) { if (mode === 'min') acc = Math.min(acc, src[j]); else { acc += src[j]; c++; } }
+      out[i] = mode === 'min' ? acc : acc / c;
+    }
+    return out;
+  };
+  const capS = cap.some(v => v < open) ? spread(spread(spread(cap, 20, 'min'), 10, 'avg'), 10, 'avg') : cap;
+  const off = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    let m = Math.min(nom[i], capS[i]);
+    if (i >= g.sEntryEnd && i <= g.sExitStart) m = g.laneOff;   // the garage straight
+    off[i] = sgn[i] * m;
+  }
+  if (tun) {                                     // under the track, diagonally
+    const t0 = Math.max(1, Math.round(tun[0])), t1 = Math.min(n - 2, Math.round(tun[1]));
+    const o0 = off[t0], o1 = off[t1];
+    for (let i = t0; i <= t1; i++) off[i] = o0 + (o1 - o0) * _ss(t0, t1, i);
+    g.tunnel = [t0, t1];
+  } else g.tunnel = null;
+  g.off = off;
+  g.exitSide = Math.sign(off[n - 1]) || g.side;
+  // speed along it: ~2 g of cornering, braking at 12 m/s² for what's ahead
+  const P = [];
+  for (let i = 0; i < n; i++) P.push(_pitPt(track, g.entryStart + i, off[i]));
+  const vC = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = P[Math.max(0, i - 5)], b = P[i], c = P[Math.min(n - 1, i + 5)];
+    const abx = b.x - a.x, abz = b.z - a.z, bcx = c.x - b.x, bcz = c.z - b.z, acx = c.x - a.x, acz = c.z - a.z;
+    const cross = Math.abs(abx * bcz - abz * bcx);
+    const den = Math.hypot(abx, abz) * Math.hypot(bcx, bcz) * Math.hypot(acx, acz);
+    const kp = den > 1e-6 ? 2 * cross / den : 0;
+    vC[i] = kp > 1e-4 ? Math.sqrt(20 / kp) : 99;
+  }
+  for (let i = n - 2; i >= 0; i--) vC[i] = Math.min(vC[i], Math.sqrt(vC[i + 1] * vC[i + 1] + 2 * 12));
+  g.vCurve = vC;
+  // time a stop's lane run takes, door to door (no stop): the entry road at
+  // road speed braking to the limit, the limit along the boxes, then the exit
+  // road accelerating away
+  const limIn = Math.max(10, g.sEntryEnd - 6), limOut = Math.min(T, g.sExitStart + 6);
+  let tl = 0;
+  for (let i = 0; i < n - 1; i++) {
+    let v = i < limIn ? Math.sqrt(22 * 22 + 2 * 16 * (limIn - i)) : i <= limOut ? 22 : Math.sqrt(22 * 22 + 2 * 9 * (i - limOut));
+    v = Math.max(6, Math.min(v, vC[i], 85));
+    tl += 1 / v;
+  }
+  g.laneTime = tl;
+}
+
+// signed lane offset at corridor position s (null outside the corridor)
+function _pitOffAt(g, s) {
+  if (!(s >= 0 && s <= g.total)) return null;
+  const o = g.off, i = Math.min(o.length - 1, Math.floor(s)), f = s - i;
+  return o[i] + ((o[Math.min(o.length - 1, i + 1)] - o[i]) * f || 0);
+}
+// which side of the track the pit lane is on at this lap distance (+1 / -1),
+// null outside the pit corridor
+function pitSideAt(track, lapDist) {
+  const g = pitLaneGeom(track), o = _pitOffAt(g, pitS(track, lapDist));
+  return o == null ? null : (Math.sign(o) || g.side);
+}
+// true while a car at this lap distance would be under the track in a pit
+// exit tunnel (Yas Marina)
+function pitInTunnel(track, lapDist) {
+  const g = pitLaneGeom(track);
+  if (!g.tunnel) return false;
+  const s = pitS(track, lapDist);
+  return s >= g.tunnel[0] && s <= g.tunnel[1];
+}
+// speed a car can carry at corridor position s (curves on the entry/exit roads)
+function pitCurveSpeed(g, s, wg) {
+  const v = g.vCurve, i = Math.max(0, Math.min(v.length - 1, Math.round(s)));
+  // (in the wet a margin more than the grip alone: a slide on an entry road
+  // has nowhere to go — BUILD 137)
+  return v[i] * Math.max(0.3, wg == null ? 1 : Math.min(1, wg));
+}
+
 // Lateral target for a car using the pit lane with its own box at corridor
 // position boxS: the fast lane, swinging into the working lane for the box and
 // back out after it. boxS == null (drive-through) = fast lane only.
@@ -2368,7 +2562,7 @@ function pitCarOffset(track, lapDist, boxS) {
   // ~10 m out, inside one box's length. The long 21 m swings passed within a
   // car's width of the cars stopped in the neighbouring boxes.)
   const w = s <= boxS ? _ss(boxS - 14, boxS - 1, s) : 1 - _ss(boxS + 1, boxS + 11, s);
-  return base + (-g.workOff - base) * w;
+  return base + (g.side * g.workOff - base) * w;
 }
 
 // distance along the pit corridor from its entry (wraps across the line).
@@ -2381,14 +2575,12 @@ function pitS(track, lapDist) {
 // smoothstep 0..1
 function _ss(a, b, x) { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t*t*(3-2*t); }
 
-// Target lateral offset (negative = pit side) for a car following the pit lane
-// at a given lap distance. Returns null outside the pit corridor (= on track).
+// Target lateral offset (signed: g.side = the pit side) for a car following
+// the pit lane at a given lap distance. Returns null outside the pit corridor
+// (= on track).
 function pitLaneOffset(track, lapDist) {
-  const g = pitLaneGeom(track), s = pitS(track, lapDist);
-  if (s > g.total) return null;
-  if (s < g.sEntryEnd) return -(g.edgeOff + (g.laneOff - g.edgeOff) * _ss(0, g.sEntryEnd, s));
-  if (s < g.sExitStart) return -g.laneOff;
-  return -(g.laneOff + (g.edgeOff - g.laneOff) * _ss(g.sExitStart, g.total, s));
+  const g = pitLaneGeom(track);
+  return _pitOffAt(g, pitS(track, lapDist));
 }
 
 // grid slot: returns {x,z,angle} for grid position i (0 = pole)
