@@ -6951,18 +6951,39 @@ function stepSim(dt) {
         const latS = latP * pg.side;               // (BUILD 137: toward this circuit's pit side)
         if (sP <= l0 + 3) { if (latS > G.track.width / 2 - 2.6) c._pitSideOK = true; }
         else if (sP > pg.total) c._pitSideOK = false;
-        // over the line and into the entry road (it can run a long way beside
-        // the track, so being off the track on that side isn't enough)
-        const oE = sP < pg.sEntryEnd ? pitLaneOffset(G.track, c.phys.lapDist) : null;
-        if (sP < pg.sEntryEnd && latS > G.track.width / 2 + 1.0 && (oE == null || latS > Math.abs(oE) - pg.laneHalf - 1.2)) {
+        // BUILD 139: putting a wheel over the entry line no longer pits you.
+        // You box when you've called it (PIT) and head in, or when you really
+        // drive into the pit road: all four wheels over the line and on the
+        // lane for ~25 m. A wheel or two over (running wide out of the last
+        // corner on a flying lap) only gets a warning.
+        const hwP = G.track.width / 2, inEntry = sP < pg.sEntryEnd;
+        const boxing = c.pitArmed && (c.pitArmLap == null || c.phys.lap >= c.pitArmLap);
+        const oE = inEntry ? pitLaneOffset(G.track, c.phys.lapDist) : null;
+        const magE = oE == null ? 0 : Math.abs(oE);
+        const lineE = Math.max(hwP + 0.12, magE - pg.laneHalf - 0.15);   // the painted entry line (centre)
+        const CAR_HALF = 1.0;
+        const allOver = inEntry && sP > l0 - 2 && latS - CAR_HALF > lineE + 0.15 && Math.abs(latS - magE) < pg.laneHalf + 1.5;
+        if (allOver) { if (c._entryS0 == null) c._entryS0 = sP; } else c._entryS0 = null;
+        const droveIn = allOver && (sP - c._entryS0 >= 25 || sP > pg.sEntryEnd - 20);
+        if (!boxing && !droveIn && inEntry && sP > l0 && latS + CAR_HALF > lineE - 0.15) {
+          if (!(G.simTime - (c._lineWarnT || -99) < 3)) {
+            c._lineWarnT = G.simTime;
+            showBanner('PIT ENTRY LINE — NOT BOXING, STAY ON TRACK', 1.6, '#ffd12e', true);
+            if (AUDIO.beep) AUDIO.beep(520, 0.08, 0.06);
+          }
+        }
+        if (inEntry && ((boxing && latS > hwP + 1.0 && (oE == null || latS > magE - pg.laneHalf - 1.2)) || droveIn)) {
+          c._entryS0 = null;
           if (!c._pitSideOK && G.mode === 'race' && G.raceStarted) addPenalty(c, 5, 'crossing the pit entry line');
           c._pitSideOK = false;
           c.pitArmed = true; c.pitArmLap = null;
           c.pitState = 'entering'; c.pitLaneStart = G.simTime; pitEvent(c);
-          if (c.driveThrough) showBanner('PIT ENTRY — DRIVE-THROUGH', 2.0, '#ff8a85');
+          // (in big letters if the line warning is still up, so it's replaced)
+          const bigE = G.simTime - (c._lineWarnT || -99) < 3;
+          if (c.driveThrough) showBanner('PIT ENTRY — DRIVE-THROUGH', 2.0, '#ff8a85', bigE);
           else {
             if (!c.boxCall) c.boxCall = suggestBoxTyre(c);
-            showBanner('PIT ENTRY — BOXING  ' + c.boxCall.toUpperCase(), 2.0, '#ffd12e');
+            showBanner('PIT ENTRY — BOXING  ' + c.boxCall.toUpperCase(), 2.0, '#ffd12e', bigE);
           }
           continue;
         }
@@ -7143,5 +7164,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 138';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 139';
 })();
