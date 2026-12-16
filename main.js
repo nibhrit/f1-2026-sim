@@ -1166,18 +1166,21 @@ function makeCar(driver, track) {
 
 // AI car performance (BUILD 107). The AI drives the SAME car you would in that
 // team — same grip, brakes, top speed and steering (the player formula below).
-// Difficulty no longer touches the car at all: it sets how well the AI DRIVES
-// it (see aiSkillFromLevel in ai.js: corner commitment, braking depth, exit
-// throttle, line, consistency, mistakes). The slider is tuned as a lap-time gap
-// to the perfect lap a flawless driver could do in that car:
-//   Rookie 0.95 ~6%   Casual 1.02 ~4%   Pro 1.06 ~2%   Elite 1.12 ~1%   Alien 1.20 0% (the limit)
-// Each driver's own rating moves them +-~0.7% around that.
+// Difficulty never touches the car: it sets how well the AI DRIVES it (see
+// aiSkillFromLevel in ai.js: corner commitment, braking depth, exit
+// throttle, line, consistency, mistakes).
+// BUILD 138: the slider is a lap-time GAP to the perfect lap a flawless
+// driver could do in that car, and it means the same gap on every circuit
+// (ai.js AI_LEVEL_CURVE finds the level that runs it there):
+//   0% Rookie 8%   28% Casual 5.5%   44% Pro 3.5%   68% Elite 1.5%   100% Alien 0% (the limit)
+// (it was 6 / 4 / 2 / 1 / 0, and the same level ran ~0.9% off at Barcelona
+// but ~2.5% at Monaco). On circuits made of long fast corners the AI leaves
+// up to 2% more (aiFlowAllowance: Qatar, Barcelona, Suzuka, Hungary...).
+// Each driver's own rating moves them about -0.3% .. +0.6% around that.
 // Constructor spread (BUILD 107): x3.0 — the best car on the day at full grip,
 // the slowest ~10% less, about 2.5% of lap time. Same for YOUR car in that team.
 function carGripFor(cp) { return Math.min(1, Math.max(0.86, 1 - (1 - cp / CAR_PACE_TOP) * 3.0)); }
-// BUILD 110: the gap is now to the circuit's REAL limit (ai.js AI_EDGE), and
-// the top of the slider is that limit itself — the best drivers go a hair past
-const DIFF_GAP = [[0.95, 6.0], [1.02, 4.0], [1.06, 2.0], [1.12, 1.0], [1.20, 0.0]];
+const DIFF_GAP = [[0.95, 8.0], [1.02, 5.5], [1.06, 3.5], [1.12, 1.5], [1.20, 0.0]];
 function diffGapPct(d) {
   if (d <= DIFF_GAP[0][0]) return DIFF_GAP[0][1];
   for (let i = 1; i < DIFF_GAP.length; i++) {
@@ -1186,16 +1189,28 @@ function diffGapPct(d) {
   }
   return DIFF_GAP[DIFF_GAP.length - 1][1];
 }
-// lap-time gap ~ 7% x (1 - s), measured across circuits (harness/lineopt/level.sh)
+// the lap-time gap (%) this driver runs to a perfect lap at this setting and circuit
+function aiGapPct(driver) {
+  const id = G.trackDef && G.trackDef.id;
+  const flow = typeof aiFlowAllowance === 'function' ? aiFlowAllowance(id) : 0;
+  if (driver && driver.player) return diffGapPct(G.difficulty) + flow;          // you count as an average driver
+  return diffGapPct(G.difficulty) + flow - 10.5 * (((driver && driver.skill) || 0.93) - 0.93);
+}
+// the slider's level for this driver, the same on every circuit (≈ the
+// pre-BUILD 138 scale): sets how often they make mistakes
+function aiNominalLevel(driver) {
+  return Math.max(0, Math.min(1.03, 1 - (0.75 * diffGapPct(G.difficulty) - 10.5 * (((driver && driver.skill) || 0.93) - 0.93)) / 7.0));
+}
 function aiSkillLevel(driver) {
-  const s = 1 - diffGapPct(G.difficulty) / 7.0 + ((driver.skill || 0.93) - 0.93) * 1.5;   // driver ratings: +-~0.7% lap
-  return Math.max(0, Math.min(1.03, s));
+  const id = G.trackDef && G.trackDef.id;
+  return typeof aiLevelForGap === 'function' ? aiLevelForGap(id, aiGapPct(driver))
+    : Math.max(0, Math.min(1.03, 1 - aiGapPct(driver) / 7.0));
 }
 function aiPerf(driver) {
   // car: team ranking x this circuit's character x wet ability — identical to the player's car
   const cp = carPace(driver, G.trackDef.id, (G.weather && G.weather.wetness) || 0);
   const s = aiSkillLevel(driver);
-  return { cp, gripBonus: carGripFor(cp), level: s, skill: aiSkillFromLevel(s) };
+  return { cp, gripBonus: carGripFor(cp), level: s, gap: aiGapPct(driver), skill: aiSkillFromLevel(s, aiNominalLevel(driver)) };
 }
 
 // ---------- weather ----------
@@ -2001,7 +2016,7 @@ function simulateQualiTimes() {
     // BUILD 107: the same model as the race AI — the car's grip (same as
     // yours) and how well this driver drives it (lap-time gap to perfect)
     const perf = aiPerf(d);
-    const rel = (1 + (1 - perf.level) * 0.070) / Math.sqrt(perf.gripBonus);
+    const rel = (1 + perf.gap / 100) / Math.sqrt(perf.gripBonus);
     return { driver: d, tyre: qTyre, time: base * rel * (1 + Math.random()*0.004) };
   });
 }
@@ -2756,8 +2771,7 @@ function projPitLoss(lapT) {
 function projRelPace(c) {
   const d = c.driver, cp = carPace(d, G.trackDef.id, TRACK_WETNESS);
   const carF = 1 + 0.4 * (1 - carGripFor(cp));     // ~4.5% less grip = ~1.5-2% a lap
-  const s = d.player ? Math.max(0, Math.min(1.03, 1 - diffGapPct(G.difficulty) / 7.0)) : aiSkillLevel(d);
-  return carF * (1 + 0.07 * (1 - s));               // lap-time gap ~7% x (1 - level)
+  return carF * (1 + aiGapPct(d) / 100);             // the lap-time gap this driver runs (BUILD 138)
 }
 function projMedian(a) { if (!a.length) return null; const s = a.slice().sort((x, y) => x - y); return s[s.length >> 1]; }
 
@@ -7129,5 +7143,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 137';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 138';
 })();

@@ -61,17 +61,54 @@ function aiStakes(me, other) {
 // Difficulty -> driving skill (BUILD 107). s = 0 is a beginner, 1 the best
 // driver the car allows. Everything is HOW the car is driven; nothing changes
 // the car itself.
-function aiSkillFromLevel(s) {
+// ---- difficulty, circuit by circuit (BUILD 138) ----
+// How much lap time a driver level s costs on each circuit: gap% to the
+// s = 1 lap = a·x + b·x² + c·x³, x = 1 - s. Measured on every circuit with
+// three cars (harness: tools/laptimer.js, curvefit2.js). The same s costs
+// ~5% at Barcelona but ~9% at Monaco — fast, flat-out corners don't punish
+// a cautious driver — so a slider setting meant a different gap on every
+// track. Now the slider sets the GAP and each circuit finds its own s.
+const AI_LEVEL_CURVE = {"australia":[7.003,-0.273,-0.078],"china":[5.157,1.651,-0.096],"japan":[5.18,1.539,-0.256],"bahrain":[6.882,-2.266,1.028],"saudi":[5.101,0.622,-0.08],"miami":[6.076,1.032,-0.217],"canada":[5.577,1.021,-0.095],"monaco":[8.541,1.26,-0.421],"spain":[2.783,3.049,-0.707],"austria":[5.523,0.016,0.119],"britain":[9.062,0.749,-0.445],"belgium":[5.32,1.974,-0.567],"hungary":[8.028,-0.715,0.502],"netherlands":[6.171,1.628,-0.295],"italy":[4.944,1.712,-0.542],"madrid":[6.896,-0.389,0.361],"azerbaijan":[6.742,1.714,-0.625],"singapore":[7.406,-0.315,0.222],"usa":[5.162,4.396,-1.505],"mexico":[6.63,-0.392,0.331],"brazil":[5.678,-0.169,0.143],"vegas":[5.012,0.241,0.167],"qatar":[7.021,0.614,-0.105],"abudhabi":[4.339,2.042,-0.566]};
+// Share of a lap (%) spent in long, fast corners (over ~145 km/h, near the
+// limit, for more than 1.2 s at a time). Holding a car on the limit through
+// those is far harder for a person on keys or a screen than braking into a
+// hairpin, so the AI leaves a little more on the table there (below).
+const AI_FLOW = {"australia":3.6,"bahrain":1.8,"japan":14.3,"china":10.7,"canada":0,"monaco":2,"saudi":5.7,"miami":6.8,"spain":19.1,"austria":8.4,"britain":7.3,"belgium":6.6,"hungary":13.7,"netherlands":6.8,"italy":5.4,"madrid":10.7,"singapore":3.2,"azerbaijan":1.4,"mexico":0,"brazil":3.9,"usa":4.1,"vegas":7,"qatar":20.6,"abudhabi":8.5};
+let AI_FLOW_RATE = 0.12, AI_FLOW_MAX = 2.0;
+// extra lap-time gap (%) the AI gives a human on this circuit
+function aiFlowAllowance(id) {
+  const f = AI_FLOW[id];
+  return f == null ? 0 : Math.min(AI_FLOW_MAX, AI_FLOW_RATE * Math.max(0, f - 4));
+}
+// the driver level s that runs `gap`% off the s = 1 lap on this circuit
+function aiLevelForGap(id, gap) {
+  const k = AI_LEVEL_CURVE[id] || [6.0, 0.8, -0.1];
+  const f = x => k[0] * x + k[1] * x * x + k[2] * x * x * x;
+  const X0 = -0.03, X1 = 1.8;                    // s 1.03 .. -0.8
+  if (gap <= f(X0)) return 1 - X0;
+  if (gap >= f(X1)) return 1 - X1;
+  let lo = X0, hi = X1;
+  for (let i = 0; i < 40; i++) { const m = (lo + hi) / 2; if (f(m) < gap) lo = m; else hi = m; }
+  return 1 - (lo + hi) / 2;
+}
+// sNom (BUILD 138): the slider's own level, the same on every circuit —
+// mistakes follow it, not the circuit's calibrated pace level (which runs
+// low at Barcelona or Qatar: a driver set slower there, not a sloppier one)
+function aiSkillFromLevel(s, sNom) {
   // (BUILD 110: up to 1.03 — the very best at the top setting carry a touch
   // more than the measured edge: "slightly beyond" a perfect lap)
-  const sc = Math.max(0, Math.min(1.03, s)), s1 = Math.min(1, sc);
+  // (BUILD 138: down to -0.8 — on circuits where corner commitment costs
+  // little, e.g. Barcelona's flat-out sweepers, the bottom of the slider
+  // needs more room to reach its gap. Line, consistency and mistakes stop
+  // at the s = 0 values: a slow driver, not a wild one.)
+  const sc = Math.max(-0.8, Math.min(1.03, s)), s1 = Math.max(0, Math.min(1, sc));
   return {
     corner: 0.90 + 0.10 * sc,         // share of the corner limit carried
     brake: 0.84 + 0.16 * sc,          // how deep into the braking zone
     exit: 0.90 + 0.10 * sc,           // how early/hard back on the power
     line: 0.80 + 0.20 * s1,           // how much of the road the line uses
     sigma: 0.002 + 0.010 * (1 - s1),  // lap-to-lap inconsistency
-    mistake: 0.03 * (1 - s1) * (1 - s1),// chance per braking zone of misjudging it
+    mistake: (m => 0.03 * (1 - m) * (1 - m))(sNom != null ? Math.max(0, Math.min(1, sNom)) : s1),   // chance per braking zone of misjudging it
   };
 }
 // extra fraction of planned pace the AI gives up per unit of wetness
