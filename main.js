@@ -642,22 +642,61 @@ window.addEventListener('pointerdown', () => { AUDIO.init(); AUDIO.musicStart();
 window.addEventListener('keydown', () => { AUDIO.musicStart(); }, { once: true });
 
 function playerInput() {
-  // touch / tilt (touch.js) — keyboard still works alongside it
-  const T = window.OUTLAP_TOUCH_INPUT;
+  // touch / tilt (touch.js) and game controllers (gamepad.js) — the keyboard
+  // still works alongside either
+  const T = window.OUTLAP_TOUCH_INPUT, P = window.OUTLAP_PAD;
+  const kSteer = ((keys['KeyA']||keys['ArrowLeft']) ? 1 : 0) + ((keys['KeyD']||keys['ArrowRight']) ? -1 : 0);
+  let throttle = (keys['KeyW']||keys['ArrowUp']) ? 1 : 0;
+  let brake = (keys['KeyS']||keys['ArrowDown']||keys['Space']) ? 1 : 0;
+  let steer = kSteer, analog = false;
   if (T && T.active) {
-    const kSteer = ((keys['KeyA']||keys['ArrowLeft']) ? 1 : 0) + ((keys['KeyD']||keys['ArrowRight']) ? -1 : 0);
-    return {
-      throttle: Math.max(T.throttle, (keys['KeyW']||keys['ArrowUp']) ? 1 : 0),
-      brake: Math.max(T.brake, (keys['KeyS']||keys['ArrowDown']||keys['Space']) ? 1 : 0),
-      steer: kSteer || T.steer,
-      analog: !kSteer && !!T.analog,
-    };
+    throttle = Math.max(throttle, T.throttle); brake = Math.max(brake, T.brake);
+    if (!kSteer) { steer = T.steer; analog = !!T.analog; }
   }
-  return {
-    throttle: (keys['KeyW']||keys['ArrowUp']) ? 1 : 0,
-    brake: (keys['KeyS']||keys['ArrowDown']||keys['Space']) ? 1 : 0,
-    steer: ((keys['KeyA']||keys['ArrowLeft']) ? 1 : 0) + ((keys['KeyD']||keys['ArrowRight']) ? -1 : 0),
-  };
+  // BUILD 140: controller — left stick steers (analog), RT / LT are
+  // throttle and brake, as far as you press them
+  if (P && P.connected) {
+    throttle = Math.max(throttle, P.throttle); brake = Math.max(brake, P.brake);
+    if (!kSteer && P.active && (P.steer !== 0 || !(T && T.active))) { steer = P.steer; analog = true; }
+  }
+  const out = { throttle, brake, steer };
+  if (analog || (T && T.active)) out.analog = analog;
+  return out;
+}
+
+// BUILD 140: what the controller needs from the game (gamepad.js)
+// the next tyre for a called stop: B / Circle, D-pad left / right
+function boxCycle(dir) {
+  const c = G.player;
+  if (!c || G.state !== 'driving' || !c.pitArmed || (c.pitState && c.pitState !== 'entering') || c.driveThrough) return false;
+  const w = G.weather || {};
+  const rain = (w.wetness || 0) > 0.05 || (w.scenario && w.scenario !== 'dry');
+  const seq = ['soft', 'medium', 'hard'].concat(rain ? ['inter', 'wet'] : []);
+  let i = seq.indexOf(c.boxCall);
+  if (i < 0) i = dir > 0 ? -1 : seq.length;
+  for (let k = 0; k < seq.length; k++) {
+    i = (i + dir + seq.length) % seq.length;
+    if (!(boxMustChange(c) && seq[i] === c.phys.compound)) break;
+  }
+  c.boxCall = seq[i];
+  c.boxPanelUntil = G.simTime + 0.9;
+  showBanner('BOX — ' + seq[i].toUpperCase() + 'S', 1.2, '#ffd12e');
+  return true;
+}
+window.OUTLAP_HOOKS = {
+  // menus (and the tyre picker, the garage, the pause screen) take the pad
+  uiActive: () => G.state !== 'driving' || (typeof GR !== 'undefined' && GR.on),
+  back: () => { if (typeof GR !== 'undefined' && GR.on) { closeGarage(); return true; } return false; },
+  banner: t => { if (G.state === 'driving') showBanner(t, 1.6, '#6fa0ff'); },
+  introOn: () => !!G.intro,
+  skipIntro: () => { if (G.intro) endRaceIntro(); },
+  pitGame: () => { if (G.player && G.player.pitState === 'stopped' && G.pitGame && !G.pitGame.done) pitGameKey(); },
+  cycleTyre: dir => boxCycle(dir),
+};
+// the prompt for the pit-stop lights names the button you'll press
+function pitGamePrompt() {
+  const P = window.OUTLAP_PAD;
+  return (P && P.active ? (P.labels ? P.labels.A : 'A') : 'SPACE') + ' when the lights go out';
 }
 
 const MAP_ZOOMS = [1, 2, 3.5]; // minimap zoom steps (M cycles)
@@ -3532,7 +3571,7 @@ function restorePitState(car, cs) {
       // the release-lights game starts again from the top
       car.pitTimer = 99;
       G.pitGame = { t: 0, lights: 0, holdT: 0.45 + Math.random() * 0.85, done: false,
-                    pressed: false, stationary: 0, msg: 'SPACE when the lights go out' };
+                    pressed: false, stationary: 0, msg: pitGamePrompt() };
     } else car.pitTimer = cs.pitTimer != null ? Math.max(0.5, cs.pitTimer) : 2.5;
   } else p.speed = Math.min(p.speed, 22);
 }
@@ -6145,6 +6184,7 @@ function frame(now) {
   });
 
   updateCamera(rawDt);
+  padRumble();
   if (G.player) updateSunRig(G.player.phys.x, G.player.phys.z);
   updateRain(rawDt);
   updateDust(rawDt);
@@ -6323,7 +6363,7 @@ function pitInput(c, dt) {
         // stationary time resolved by the reaction-light game
         c.pitTimer = 99;
         G.pitGame = { t: 0, lights: 0, holdT: 0.45 + Math.random()*0.85, done: false,
-                      pressed: false, stationary: 0, msg: 'SPACE when the lights go out' };
+                      pressed: false, stationary: 0, msg: pitGamePrompt() };
         AUDIO.crash(0.15); // car drops on the jacks
       } else {
         // AI crews: 2.0-3.5s, with the occasional botched stop
@@ -6375,6 +6415,23 @@ function forcePitComplete(c) {
   c.driveThrough = false; p.inPit = false;
   if (p.speed < 12) p.speed = 12;                  // get it moving again
   if (c.driver.player) showBanner('OUT OF PITS', 2, '#2ecc71');
+}
+
+// BUILD 140: controller rumble — a knock off a wall or another car, a
+// locked wheel, the kerbs (gamepad.js does nothing if the pad can't rumble
+// or it's switched off)
+function padRumble() {
+  const P = window.OUTLAP_PAD, c = G.player;
+  if (!P || !P.active || !c || G.state !== 'driving' || G.intro) return;
+  const p = c.phys;
+  const wall = !!p._wallTouch, hitNow = wall && !c._padWall;
+  c._padWall = wall;
+  const contact = c._contactT != null && c._contactT !== c._padContact && G.simTime - c._contactT < 0.2;
+  if (contact) c._padContact = c._contactT;
+  if (hitNow) P.rumble(0.5 + Math.min(0.5, (p.lastImpact || 0) / 30), 0.7, 260);
+  else if (contact) P.rumble(0.55, 0.45, 170);
+  else if (p.locked && p.speed > 8) P.rumble(0.0, 0.4, 90);
+  else if (p.onKerb && p.speed > 12) P.rumble(0.12, 0.28, 70);
 }
 
 // ---------- reaction-light pit stop game ----------
@@ -7164,5 +7221,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 139';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 140';
 })();

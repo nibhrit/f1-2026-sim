@@ -513,6 +513,12 @@
   #controls-hint kbd { font-family:inherit; font-size:10px; font-weight:700; min-width:18px; padding:0 4px; line-height:15px; text-align:center;
     color:#0a0d16; background:#e9edf6; border-radius:3px; box-shadow:0 2px 0 #8d97ad; margin-right:2px; }
 
+  /* ================= BUILD 140: game controllers ================= */
+  .pad-only { display:none !important; }
+  body.pad-on .pad-only { display:inline-block !important; }
+  .pad-focus { outline:3px solid #ffd12e !important; outline-offset:3px; box-shadow:0 0 0 6px rgba(255,209,46,.18), 0 0 18px rgba(255,209,46,.35) !important; }
+  input[type=range].pad-focus { outline-offset:6px; }
+
   /* ================= BUILD 134: garage ================= */
   #screen-garage { background:none; padding:0; justify-content:flex-start; pointer-events:none; }
   #screen-garage #gr-teams, #screen-garage #gr-bar, #screen-garage #gr-back { pointer-events:auto; }
@@ -737,6 +743,9 @@
         <button class="btn small" id="as-radio-vol" title="Engineer radio volume">RADIO VOL MED</button>
         <button class="btn small" id="as-radio-test">TEST RADIO</button>
         <button class="btn small touch-only" id="as-controls" onclick="window.OUTLAP_OPEN_CONTROLS&&OUTLAP_OPEN_CONTROLS()">CONTROLS</button>
+        <button class="btn small pad-only selected" id="as-pad-rumble" title="Controller vibration on kerbs, lock-ups and contact">PAD RUMBLE ON</button>
+        <button class="btn small pad-only" id="as-pad-steer" title="SOFT = gentle near the centre · SHARP = direct">PAD STEERING NORMAL</button>
+        <button class="btn small pad-only" id="as-pad-dz" title="How far the stick moves before the car turns">STICK DEAD ZONE MEDIUM</button>
       </div>
     </div>
   </div>
@@ -1044,23 +1053,24 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/SSAOPass.js"></script>
-<script src="tiltmath.js?v=139"></script>
-<script src="touch.js?v=139"></script>
-<script src="trackdata.js?v=139"></script>
-<script src="tracks.js?v=139"></script>
-<script src="audio.js?v=139"></script>
-<script src="carmodel.js?v=139"></script>
-<script src="elevations.js?v=139"></script>
-<script src="trackbuilder.js?v=139"></script>
-<script src="pitlane.js?v=139"></script>
-<script src="scenery.js?v=139"></script>
-<script src="racelines.js?v=139"></script>
-<script src="racingline.js?v=139"></script>
-<script src="physics.js?v=139"></script>
-<script src="ai.js?v=139"></script>
-<script src="rules.js?v=139"></script>
-<script src="racecontrol.js?v=139"></script>
-<script src="globe.js?v=139"></script>
-<script src="main.js?v=139"></script>
+<script src="tiltmath.js?v=140"></script>
+<script src="gamepad.js?v=140"></script>
+<script src="touch.js?v=140"></script>
+<script src="trackdata.js?v=140"></script>
+<script src="tracks.js?v=140"></script>
+<script src="audio.js?v=140"></script>
+<script src="carmodel.js?v=140"></script>
+<script src="elevations.js?v=140"></script>
+<script src="trackbuilder.js?v=140"></script>
+<script src="pitlane.js?v=140"></script>
+<script src="scenery.js?v=140"></script>
+<script src="racelines.js?v=140"></script>
+<script src="racingline.js?v=140"></script>
+<script src="physics.js?v=140"></script>
+<script src="ai.js?v=140"></script>
+<script src="rules.js?v=140"></script>
+<script src="racecontrol.js?v=140"></script>
+<script src="globe.js?v=140"></script>
+<script src="main.js?v=140"></script>
 </body>
 </html>
