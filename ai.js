@@ -214,6 +214,9 @@ const AI_RC = {
   coverLane: 0.66,  // how far across it covers (share of the half-width)
   coverWhen: 1.75,  // s before the braking zone a neutral driver covers (earlier spoils its own corner exit)
 };
+// how fast to roll past a parked car: walking pace until we're clear of its
+// flank (sideways distance `off`, m), then away
+function aiCreep(off, gap) { return off > 2.7 ? 9 : off > 1.6 ? 5 : gap > 6 ? 4 : 2.6; }
 // the inside (+1 / -1) of the next real corner, for every point of the lap
 function aiNextInside(track) {
   if (track._nextInside) return track._nextInside;
@@ -699,9 +702,16 @@ class AIDriver {
     const dodgeClear = o => o === dodgeCar && Math.abs(t.lateral(o.x, o.z, o.trackIdx) - myLatF) > 2.7;
     const tucked = this._tuck; this._tuck = false;            // in the tow, lining up a move (decided last step)
     if (laneAhead && !dodgeClear(laneAhead)) {
-      const minGap = laneAhead === dodgeCar ? 5.8 : tucked ? 6.6 - 0.9 * this.P.risk : 7;
+      // (BUILD 144: round a car that isn't MOVING — left on the grid, broken
+      // down — get right up to it and keep rolling: a car can only steer out
+      // while it rolls. Stopping 5.8 m short, half out of the lane, is how one
+      // stalled car plugged a whole column of the grid. But only once the road
+      // beside it is really open; until then wait back where there's room to turn.)
+      const parked = laneAhead === dodgeCar && laneAhead.speed < 3 && this._dodgeFree;
+      const minGap = parked ? 3.4 : laneAhead === dodgeCar ? (laneAhead.speed < 3 ? 7.5 : 5.8) : tucked ? 6.6 - 0.9 * this.P.risk : 7;
       const eff = Math.max(0, laneGap - minGap);
-      vAllow = Math.min(vAllow, Math.sqrt(laneAhead.speed * laneAhead.speed + 2 * 17 * eff));
+      const creep = parked && laneGap > 3 ? aiCreep(Math.abs(t.lateral(laneAhead.x, laneAhead.z, laneAhead.trackIdx) - myLatF), laneGap) : 0;
+      vAllow = Math.min(vAllow, Math.max(creep, Math.sqrt(laneAhead.speed * laneAhead.speed + 2 * (parked ? 4 : 17) * eff)));
       const aL = laneAhead.decelNow || 0;
       if (aL > 8) {
         const aF = 0.8 * brakeGripAt(v, t.aeroDf);
@@ -725,6 +735,9 @@ class AIDriver {
       for (const o of allCars) {
         if (o === car || o === oc || o.finished || o.dead || o.inPit) continue;
         const g = roadGap(o);
+        // (round a parked car: someone already on the way through the gap
+        // isn't blocking it — follow him)
+        if (oc.speed < 1.5 && g > 4 && o.speed > 2.5) continue;
         if (g > -10 && g < gapAhead + 15) nearLat.push(t.lateral(o.x, o.z, o.trackIdx));
       }
       let best = null, bestScore = -1e9;
@@ -738,6 +751,17 @@ class AIDriver {
       }
       return best;
     };
+    // BUILD 144: a car standing still in our lane up the road (it never left the
+    // grid, or it's stopped): pick a side early, whoever else is in between
+    if (!AI_CTRL.noDodge && !this._dodge && this.laneOverride == null && !this.rcNeutral && v > 1.5 && this._tick % 6 === 0) {
+      let pk = null, pg = Math.max(35, v * 2);
+      for (const o of allCars) {
+        if (o === car || o.finished || o.dead || o.inPit || o.speed > 1.2) continue;
+        const g = roadGap(o);
+        if (g > 1 && g < pg && Math.abs(t.lateral(o.x, o.z, o.trackIdx) - myLatF) < 2.7) { pk = o; pg = g; }
+      }
+      if (pk) { const lane = dodgeLane(pk, pg, 0); if (lane != null) this._dodge = { lane, car: pk, t: 4 }; }
+    }
     if (this._dodge) {
       const d = this._dodge; d.t -= dt;
       const g = roadGap(d.car);
@@ -777,7 +801,7 @@ class AIDriver {
       // BUILD 122: the car that overtook us under the VSC / safety car is
       // giving the place back — go straight round it
       const owed = (this.rcPassOk && laneAhead === this.rcPassOk) || (this.passOk && laneAhead === this.passOk);
-      if (owed || ((roadOK || (this.rcUnlap && vs < v + 1)) && !laneAhead.pitBound && (this.rcUnlap || vs < 0.7 * ref - 1 || (launch && vs < 0.8 * ref - 0.5 && v > vs - 1)) && (laneAhead.decelNow || 0) < 8)) {
+      if (owed || ((roadOK || (this.rcUnlap && vs < v + 1)) && !laneAhead.pitBound && (this.rcUnlap || vs < 0.7 * ref - 1 || (launch && vs < 0.8 * ref - 0.5 && v > vs - 1) || (launch && vs < 1 && v > 1.5)) && (laneAhead.decelNow || 0) < 8)) {
         const best = dodgeLane(laneAhead, laneGap, 0);
         if (best != null) this._dodge = { lane: best, car: laneAhead, t: 4 };
       }
@@ -823,10 +847,11 @@ class AIDriver {
       // a lunge is called off the moment the two cars start to converge
       if (this._lunge && latOff < 2.6) this._lunge.abort = true;
       if (blocked) {
-        const minGap = ahead === dodgeCar ? 5.8 : tucked ? 6.6 - 0.9 * this.P.risk : 7;   // ~1.5 car lengths of buffer
+          const parked = ahead === dodgeCar && ahead.speed < 3 && this._dodgeFree;
+        const minGap = parked ? 3.4 : ahead === dodgeCar ? (ahead.speed < 3 ? 7.5 : 5.8) : tucked ? 6.6 - 0.9 * this.P.risk : 7;   // ~1.5 car lengths of buffer
         const eff = Math.max(0, aheadGap - minGap);
         const DEC = 17;                          // firm, comfortably achievable
-        const maxApproach = Math.sqrt(ahead.speed * ahead.speed + 2 * DEC * eff);
+        const maxApproach = Math.max(parked && aheadGap > 3 ? aiCreep(latOff, aheadGap) : 0, Math.sqrt(ahead.speed * ahead.speed + 2 * DEC * eff));
         vAllow = Math.min(vAllow, maxApproach);
 
       }
@@ -1172,10 +1197,12 @@ class AIDriver {
         }
       }
     }
+    // is the road round the parked car ours yet, or is someone alongside?
+    this._dodgeFree = !!(this._dodge && Math.abs(targetLane - this._dodge.lane) < 0.7);
     this.laneOffsetNow = this.laneOffsetNow == null ? targetLane : this.laneOffsetNow;
     // (moving across for the pit entry at speed: gently — with the AI on the
     // same grip as you, a 6 m dart at 220 km/h slid it off at Parabolica)
-    const laneRate = this.laneOverride != null && v > 40 ? 1.4 : (this._guard > 0 ? (AI_CTRL.guardRate || 3) : 3);
+    const laneRate = this.laneOverride != null && v > 40 ? 1.4 : (this._dodgeFree && this._dodge.car.speed < 3 ? 12 : this._guard > 0 ? (AI_CTRL.guardRate || 3) : 3);
     this.laneOffsetNow += (targetLane - this.laneOffsetNow) * Math.min(1, laneRate * dt);
     // the deliberate offset from the racing line (a move, a defence, room for a
     // car alongside), smoothed on its own — so it carries along the line's
@@ -1388,6 +1415,15 @@ class AIDriver {
         if (b > brake) { brake = b; throttle = 0; }
       }
     }
+
+    // BUILD 144: nose up against a parked car, too close to steer out: back up
+    // a few metres if there's nobody behind, then go round
+    if (this._dodge && this._dodge.car.speed < 1 && laneAhead === this._dodge.car && v < 1.5) {
+      const off = Math.abs(t.lateral(laneAhead.x, laneAhead.z, laneAhead.trackIdx) - myLatF);
+      if (laneGap < 5 && off < 2.2) this._jam = (this._jam || 0) + dt;
+      if (this._jam > 1 && laneGap < 7 && !(mirror && mirrorGap < 7.5)) { this.stuck = 0; return { throttle: 0, brake: 1, steer: 0 }; }
+      if (laneGap >= 7) this._jam = 0;
+    } else this._jam = 0;
 
     // Off-track recovery. Previously this just eased the throttle, so a car
     // that ran wide kept travelling at speed across the grass — at China that

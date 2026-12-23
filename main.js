@@ -929,8 +929,13 @@ document.querySelectorAll('.back-link').forEach(b => {
 
 // ---------- persistent track records (lap-record per circuit) ----------
 function loadRecords() {
-  try { return JSON.parse(localStorage.getItem('f1sim_records') || '{}'); }
-  catch(e) { return {}; }
+  try {
+    const r = JSON.parse(localStorage.getItem('f1sim_records') || '{}');
+    // (BUILD 144: drop "records" no car could set — a wait on the grid saved as
+    // a lap. The quickest circuit takes over 70 s.)
+    for (const id in r) if (!(r[id] > 50)) delete r[id];
+    return r;
+  } catch(e) { return {}; }
 }
 function saveRecord(trackId, time) {
   try {
@@ -1831,6 +1836,7 @@ function startSession() {
     car.phys.placeAt(slot.x, slot.z, slot.angle);
     G.cars.push(car);
     G.player = car;
+    car._outOfGrid = true;               // the run to the line isn't a timed lap (BUILD 144)
     if (G.mode === 'qualify') {
       startQualiSim();
       G.qualiTime = QUALI_TIME;
@@ -2300,9 +2306,14 @@ function noteRaceLap(car, lapTime) {
 
 function onPlayerLapComplete() {
   const p = G.player;
-  const lapTime = G.simTime - p.curLapStart;
+  // BUILD 144: the first time over the line — off the grid, or from the start
+  // of a practice / qualifying run — isn't a lap. Sit on the grid for 20 s and
+  // that wait used to go down as a 20 s best lap, last sector and track record.
+  const outLap = !!p._outOfGrid;
+  p._outOfGrid = false;
+  const lapTime = outLap ? 0 : G.simTime - p.curLapStart;
   // close out sector 3 (from last sector boundary to the line)
-  finishSector(2, G.simTime - G.sectorEntryTime);
+  if (!outLap) finishSector(2, G.simTime - G.sectorEntryTime);
   p.curLapStart = G.simTime;
   // a track-limits deletion voids this lap for best-time purposes
   const invalid = p.lapInvalid;
@@ -2342,7 +2353,8 @@ function onPlayerLapComplete() {
   G.curSectorCls = [null,null,null];
   G.curSec = 0;
   G.sectorEntryTime = G.simTime;
-  G.sectorHold = G.simTime + SECTOR_HOLD_S;
+  G.sectorHold = outLap ? 0 : G.simTime + SECTOR_HOLD_S;
+  if (outLap && typeof clearSectorBars === 'function') clearSectorBars();
 
   // qualifying runs on the clock: every crossing counts as a lap (valid or
   // deleted). The session ends once the chequered flag is out and you've
@@ -6025,6 +6037,7 @@ function updateCountdown(dt) {
       if (!redRestart) G.simTime = 0;
       G.cars.forEach(c => {
         c.curLapStart = redRestart ? G.simTime : 0; c._lapStart = redRestart ? G.simTime : 0;
+        c._outOfGrid = true;           // the run to the line isn't a timed lap (BUILD 144)
         if (c.ai) {
           c.ai.launchT = 6;      // everyone launches hard off the line
           c.ai.laneBlend = 0;    // and holds its grid lane before fanning out
@@ -7168,8 +7181,9 @@ function stepSim(dt) {
       if (!c.driver.player) {
         const aiLap = G.simTime - (c._lapStart || 0);
         c._lapStart = G.simTime;
-        if (aiLap > 15 && (c.bestLap == null || aiLap < c.bestLap)) c.bestLap = aiLap;
-        if (aiLap > 15) noteRaceLap(c, aiLap);
+        const offGrid = c._outOfGrid; c._outOfGrid = false;
+        if (!offGrid && aiLap > 15 && (c.bestLap == null || aiLap < c.bestLap)) c.bestLap = aiLap;
+        if (!offGrid && aiLap > 15) noteRaceLap(c, aiLap);
       }
       if (c.driver.player) {
         onPlayerLapComplete();
@@ -7232,5 +7246,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 143' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 144' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
 })();
