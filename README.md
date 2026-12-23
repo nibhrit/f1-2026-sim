@@ -51,6 +51,10 @@ and sets up switchbacks. FIA-style penalties apply to everyone: escalating track
 limits (3 warnings → 5s → 10s → drive-through), collision fault, and
 disqualification for skipping the mandatory pit stop.
 
+**Driving Coach** — records every clean lap, compares it with your best at that
+circuit, and shows the three corners that cost you most, why, and what to try next.
+With a ghost of your best lap in practice and qualifying. See `docs/DRIVING_COACH.md`.
+
 **Presentation** — broadcast-style timing tower with live tyre compounds and
 in-pit tags, sector timing with purple/green/yellow splits, live delta, DRS
 indicator, podium celebrations, and persistent lap records per circuit.

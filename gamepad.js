@@ -164,6 +164,12 @@
     return c.slice().sort((a, b) => { const A = centre(a), B2 = centre(b); return (A.y - B2.y) || (A.x - B2.x); })[0];
   }
   function move(dir) {
+    // Driving Analysis is a page to read: up / down scroll it first
+    const page = document.getElementById('co-body');
+    if (page && (dir === 'up' || dir === 'down') && visible(page)) {
+      const was = page.scrollTop; page.scrollTop += dir === 'down' ? 160 : -160;
+      if (page.scrollTop !== was) return;
+    }
     const c = candidates();
     if (!c.length) { clearFocus(); return; }
     if (!PAD.focusEl || !c.includes(PAD.focusEl)) { setFocus(firstFocus(c)); return; }

@@ -408,6 +408,7 @@ const screens = {
   main: $('screen-main'), track: $('screen-track'), raceopts: $('screen-raceopts'), team: $('screen-team'),
   opponent: $('screen-opponent'), results: $('screen-results'), pause: $('screen-pause'),
   standings: $('screen-standings'), seasons: $('screen-seasons'), garage: $('screen-garage'),
+  coach: $('screen-coach'),
 };
 const hud = $('hud');
 const banner = $('msg-banner');
@@ -583,7 +584,7 @@ window.addEventListener('keydown', e => {
     const z = MAP_ZOOMS[G.mapZoom];
     showBanner(z === 1 ? 'MAP: FULL CIRCUIT' : 'MAP ZOOM ' + z + '×', 1.2, '#6fa0ff');
   }
-  if (e.code === 'Escape') togglePause();
+  if (e.code === 'Escape') { if (HAS_COACH && !screens.coach.classList.contains('hidden')) COACHUI.goBack(); else togglePause(); }
   if (e.code === 'KeyC' && G.state === 'driving') {
     G.camMode = (G.camMode+1)%4;
     const names = ['CHASE CAM','COCKPIT CAM','ONBOARD (T-CAM)','BROADCAST CAM'];
@@ -593,7 +594,11 @@ window.addEventListener('keydown', e => {
     G.autopilot = !G.autopilot;
     showBanner(G.autopilot ? 'AUTOPILOT ON' : 'AUTOPILOT OFF', 1.5, '#6fa0ff');
   }
-  if (e.code === 'KeyR' && G.state === 'driving' && G.player) G.player.phys.resetToTrack();
+  if (e.code === 'KeyR' && G.state === 'driving' && G.player) { G.player.phys.resetToTrack(); if (HAS_COACH) COACH.spoil('moved'); }
+  if (e.code === 'KeyG' && G.state === 'driving') {
+    G.assists.ghost = !G.assists.ghost; saveAssists(); syncAssistButtons();
+    showBanner(G.assists.ghost ? 'GHOST ON — YOUR BEST LAP' + (G.mode === 'race' ? ' (PRACTICE AND QUALIFYING)' : '') : 'GHOST OFF', 1.4, '#6fa0ff');
+  }
   if (e.code === 'KeyL' && G.state === 'driving' && G.track && typeof racingLineBuild === 'function') {
     G.assists.line = ({ off: 'corners', corners: 'full', full: 'off' })[G.assists.line || 'off'];
     saveAssists(); syncAssistButtons();
@@ -760,7 +765,7 @@ document.querySelectorAll('#screen-main .btn[data-mode]').forEach(b => {
 // slides on a keyboard). Steering assist on:
 // the steer key asks for a share of the grip that's left, so you can't over-
 // drive the fronts (braking still eats into it). Saved between sessions.
-const G_ASSIST_DEFAULT = { abs: true, steer: true, line: 'corners', brakeAssist: false };
+const G_ASSIST_DEFAULT = { abs: true, steer: true, line: 'corners', brakeAssist: false, ghost: true, tips: true };
 function loadAssists() {
   try { return Object.assign({}, G_ASSIST_DEFAULT, JSON.parse(localStorage.getItem('f1sim_assists') || '{}')); }
   catch (e) { return Object.assign({}, G_ASSIST_DEFAULT); }
@@ -780,6 +785,8 @@ function syncAssistButtons() {
   set('as-steer', 'STEER ' + (a.steer ? 'ON' : 'OFF'), a.steer);
   set('as-line', 'LINE ' + ({ off: 'OFF', corners: 'CORNERS', full: 'FULL' })[a.line || 'off'], (a.line || 'off') !== 'off');
   set('as-brake', 'BRAKE AID ' + (a.brakeAssist ? 'ON' : 'OFF'), !!a.brakeAssist);
+  set('as-ghost', 'GHOST ' + (a.ghost ? 'ON' : 'OFF'), !!a.ghost);
+  set('as-tips', 'COACH TIPS ' + (a.tips ? 'ON' : 'OFF'), !!a.tips);
 }
 (function initAssists() {
   G.assists = loadAssists();
@@ -788,6 +795,8 @@ function syncAssistButtons() {
   click('as-steer', () => { G.assists.steer = !G.assists.steer; });
   click('as-line', () => { G.assists.line = ({ off: 'corners', corners: 'full', full: 'off' })[G.assists.line || 'off']; });
   click('as-brake', () => { G.assists.brakeAssist = !G.assists.brakeAssist; });
+  click('as-ghost', () => { G.assists.ghost = !G.assists.ghost; });
+  click('as-tips', () => { G.assists.tips = !G.assists.tips; });
   const gb = document.getElementById('as-gfx');
   const gfxLabel = () => { if (gb) { gb.textContent = 'GRAPHICS ' + GFX.mode.toUpperCase(); gb.classList.toggle('selected', GFX.mode !== 'auto'); } };
   if (gb) gb.addEventListener('click', () => { GFX.setMode(({ auto: 'sharp', sharp: 'smooth', smooth: 'auto' })[GFX.mode]); gfxLabel(); });
@@ -1052,6 +1061,8 @@ $('btn-restart2').addEventListener('click', () => startSession());
 $('btn-menu').addEventListener('click', backToMenu);
 $('btn-menu2').addEventListener('click', backToMenu);
 $('btn-resume').addEventListener('click', togglePause);
+['btn-coach', 'btn-coach2'].forEach((id, i) => { const b = $(id); if (b) b.addEventListener('click', () => openCoach(i ? 'pause' : 'results')); });
+{ const b = $('co-back'); if (b) b.addEventListener('click', () => COACHUI.goBack()); }
 // leaving the page mid-session pauses it (and audio.js silences the sound)
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
@@ -1110,6 +1121,7 @@ function togglePause() {
 
 // ---------- session setup ----------
 function teardownSession() {
+  if (HAS_COACH) { COACH.stop(); COACHUI.clearGhost(scene); COACHUI.clearTip(); }
   if (G.endTimer) { clearTimeout(G.endTimer); G.endTimer = null; }
   if (G.trackGroup) { scene.remove(G.trackGroup); disposeGroup(G.trackGroup); G.trackGroup = null; }
   G.cars.forEach(c => { scene.remove(c.mesh); disposeGroup(c.mesh); });
@@ -1760,6 +1772,7 @@ function startSession() {
   // resuming a season race exactly where it was left
   const snap = G.pendingRaceSnap;
   G.pendingRaceSnap = null;
+  if (HAS_COACH) COACH.start(G.track, G.trackDef.id, { partial: !!(snap && G.mode === 'race') });
   if (snap && G.mode === 'race') { restoreRace(snap); updateLapPanel(); AUDIO.musicDuck(true); lastT = performance.now(); return; }
 
   if (G.mode === 'race') {
@@ -2345,6 +2358,7 @@ function onPlayerLapComplete() {
     el.textContent = (d >= 0 ? '+' : '') + d.toFixed(3);
     el.className = 't-val ' + (d <= 0 ? 'delta-neg' : 'delta-pos');
   }
+  if (HAS_COACH) coachLap(p, lapTime, outLap, invalid);
   G.curCheckpoints = [];
   // start a fresh lap of sectors and start timing again. BUILD 121: the bars
   // of the lap just completed (S3's colour included) stay up for 4 s before
@@ -2477,6 +2491,56 @@ function recordCheckpoint() {
   const el = $('delta-time');
   el.textContent = (d >= 0 ? '+' : '') + d.toFixed(2);
   el.className = 't-val ' + (d <= 0 ? 'delta-neg' : 'delta-pos');
+}
+
+// ---------- driving coach (2.2: coach.js, coachui.js) ----------
+// This is all main.js does for it: feed the car's numbers in each step, say
+// when a lap is over (with the times worked out above) or can't be used, and
+// open the screen. Test pages that don't load coach.js run without it.
+const HAS_COACH = typeof COACH !== 'undefined' && typeof COACHUI !== 'undefined';
+let coachTrafficT = 0, coachTraffic = false;
+function coachStep(c) {
+  const p = c.phys, t = G.track, k = p.trackIdx;
+  if (c.pitState || p.inPit) COACH.spoil('pit');
+  else if (p.dead || c.retired) COACH.spoil('wreck');
+  else if (c._limitFlagged) COACH.spoil('limits');
+  else if (G.mode === 'race' && typeof rcNeutral === 'function' && rcNeutral(G)) COACH.spoil('neutral');
+  else if (G.autopilot) COACH.spoil('auto');
+  // metres from the line, smooth between the track's 1.6 m samples
+  const s = Math.max(0, t.dist[k] + (p.x - t.px[k]) * t.tx[k] + (p.z - t.pz[k]) * t.tz[k]);
+  if (--coachTrafficT <= 0) {                     // a car within ~25 m ahead (checked 12 times a second)
+    coachTrafficT = 10; coachTraffic = false;
+    for (const o of G.cars) if (o !== c && !o.retired && !o.pitState) { const d = o.phys.lapDist - p.lapDist; if (d > 0 && d < 25) { coachTraffic = true; break; } }
+  }
+  let fl = 0;
+  if (p.drsOpen) fl |= COACH.FLAG.DRS;
+  if (p.tow > 0.25) fl |= COACH.FLAG.TOW;
+  if (coachTraffic) fl |= COACH.FLAG.TRAFFIC;
+  if (p.offTrack) fl |= COACH.FLAG.OFF;
+  if (c._contactT != null && G.simTime - c._contactT < 1.5) fl |= COACH.FLAG.DISTURB;
+  if (G.yellows) for (const y of G.yellows) if ((s >= y.a && s <= y.b) || (s + t.length >= y.a && s + t.length <= y.b)) fl |= COACH.FLAG.DISTURB;
+  // how much of a perfect dry car's grip this one has right now (physics.js)
+  const g = p.tyreMul * p.tempMul * (p.wetGripMul || 1) * effGripBonus(p.gripBonus) * (1 - Math.min(0.55, p.dmgWing * 0.30 + p.dmgFloor * 0.28)) * (1 - p.puncture * 0.45) * (1 - 0.04 * (p.flatSpot || 0));
+  COACH.feed(G.simTime - c.curLapStart, s, p.speed, p.throttle, p.brake, p.steer, t.lateral(p.x, p.z, k), g, G.weather.wetness || 0, fl);
+}
+function coachLap(c, time, outLap, deleted) {
+  const p = c.phys, a = playerAssists();
+  const l = COACH.lap({ no: G.mode === 'race' ? p.lap - 1 : 0, time, sectors: G.curSectors, outLap, deleted, compound: p.compound, team: c.driver.team, mode: G.mode,
+    aids: (a.abs ? 'A' : '') + (a.steer ? 'S' : '') + (G.assists.brakeAssist ? 'B' : ''), wear: p.tyreMul, temp: p.tyreTemp, at: Date.now() });
+  if (l && G.assists.tips && !c.finished) COACHUI.tip(l, G.simTime);
+}
+function coachFrame(alpha) {
+  COACHUI.tick(G.simTime);
+  const c = G.player; if (!c) return;
+  const v = c.view || c.phys;
+  COACHUI.ghost({ on: !!G.assists.ghost && (G.mode === 'practice' || G.mode === 'qualify') && G.raceStarted && !c._outOfGrid && !c.pitState && !c.finished,
+    scene, car: c.mesh, track: G.track, lapNo: c.phys.lap, t: G.simTime - c.curLapStart - (1 - alpha) * FIXED, compound: c.phys.compound, wet: G.weather.wetness || 0, x: v.x, z: v.z });
+}
+function openCoach(from) {
+  if (!HAS_COACH) return;
+  COACHUI.open(() => showScreen(from));
+  $('co-sub').textContent = G.trackDef ? G.trackDef.name + ' · ' + G.trackDef.gp : '';
+  showScreen('coach');
 }
 
 // ---------- session end ----------
@@ -6102,6 +6166,7 @@ function frame(now) {
 
   // visuals
   const trk = G.track;
+  if (HAS_COACH) coachFrame(alpha);
   G.cars.forEach(c => {
     const p = c.view || c.phys;        // interpolated pose for drawing
     // Ride height follows whatever the car is actually on. surfaceY only knows
@@ -7210,7 +7275,7 @@ function stepSim(dt) {
       }
     }
   }
-  if (started && G.player && !G.player.finished) { recordCheckpoint(); updateSectors(); }
+  if (started && G.player && !G.player.finished) { recordCheckpoint(); updateSectors(); if (HAS_COACH) coachStep(G.player); }
   // safety: classify stragglers 45s after the winner
   // AI won: once every runner has taken the flag (or 110s), classify. If you're
   // still out there you finish on your next crossing, which triggers it anyway.
@@ -7246,5 +7311,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 144' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 145' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
 })();
