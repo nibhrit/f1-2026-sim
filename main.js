@@ -1692,6 +1692,11 @@ const QUALI_TIME = 300; // qualifying session length in seconds (F1-style clock)
 function startSession() {
   teardownSession();
   applyRacePrefs();   // the saved settings — restoreRace() overrides for a resumed race
+  // (2.2) the AI's dice for this session; ?aiseed=123 replays the same ones
+  if (typeof aiSetRaceSeed === 'function') {
+    const forced = /[?&]aiseed=(\d+)/.exec(location.search || '');
+    G.aiSeed = aiSetRaceSeed(forced ? +forced[1] : Math.floor(Math.random() * 4294967295) + 1);
+  }
   G.champNews = null;
   showScreen(null);
   hud.classList.add('active');
@@ -5374,7 +5379,9 @@ function aiPlanStops(c, ag, jit) {
   let prev = from;
   c.pitLaps = pl.stops.map(l => {
     const j = Math.round((Math.random() - 0.5) * jit - (a - 0.5) * jit);
-    const x = Math.max(prev + 3, Math.min(G.raceLaps - 2, l + j));
+    // (2.2) a driver who looks after the tyres can run a lap or so longer
+    const care = c.ai.P ? Math.round((c.ai.P.tyres - 0.5) * 2.4) : 0;
+    const x = Math.max(prev + 3, Math.min(G.raceLaps - 2, l + j + care));
     prev = x; return x;
   }).filter(x => x < G.raceLaps);
   c.pitPlan = pl.comps.slice(0, c.pitLaps.length);
@@ -6022,6 +6029,7 @@ function updateCountdown(dt) {
           c.ai.launchT = 6;      // everyone launches hard off the line
           c.ai.laneBlend = 0;    // and holds its grid lane before fanning out
           c.ai.gridLane = null;
+          if (c.ai.onLightsOut) c.ai.onLightsOut();   // (2.2) a human reaction each, not one instant for all
         }
       });
       if (redRestart) { if (typeof rcRedLightsOut === 'function') rcRedLightsOut(G); }
@@ -7224,5 +7232,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 142' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 143' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
 })();
