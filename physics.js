@@ -127,7 +127,12 @@ class CarPhysics {
     this.gripBonus = 1;       // AI car performance handicap (difficulty)
   }
 
-  setTyre(name) { this.compound = name; this.tyreWearKm = 0; this.tyreTemp = 0.35; this.flatSpot = 0; }
+  // (BUILD 141: tyreMul too — it was only refreshed on the car's next physics
+  // step, so for one step after a stop the strategy code still saw the worn
+  // set it had just taken off, decided the tyres were finished and called the
+  // car straight back in: the back-to-back stops)
+  setTyre(name) { this.compound = name; this.tyreWearKm = 0; this.tyreTemp = 0.35; this.flatSpot = 0;
+    const cw = COMPOUNDS[name]; if (cw) this.tyreMul = cw.grip; }
 
   // 0..1 remaining tyre performance (drives the HUD wear bar)
   get tyreLife() {

@@ -227,8 +227,9 @@ function rcGreen(G) {
   for (const c of G.cars) {
     c.rcGhost = null; c.rcUnlap = false; c.rcGo = false; c.rcQueued = false; c.rcPastSC = false; c._rcLap0 = null; c.rcDelta = null; c.rcOwed = null; c.rcJoined = false;
     for (const a of [c.ai, c.autoAi]) if (a) { a.rcCap = null; a.rcNeutral = false; a.rcUnlap = false; a.rcPassOk = null; a.rcRestart = false; a.rcRestartNear = false; }
-    c._rcReact = null;
+    c._rcReact = null; c._rcGoAt = null; c._rcHoldV = null;
   }
+  G.rc._packV = null;
   rcScRemove(G);
   const lead = Math.max(...G.cars.filter(c => !c.retired).map(c => c.phys.lap));
   rc.drsOffUntilLap = lead + (rc.wasSC ? 2 : 1);  // DRS back 2 laps after an SC restart, 1 after a VSC
@@ -277,6 +278,34 @@ function rcOwe(c, by) {
   if (!c) return;
   c.rcOwed = by ? by.phys : null;
   if (c.ai) c.ai.rcPassOk = by ? by.phys : null;
+}
+
+// BUILD 141: the leader has gone. Who reacts when: the car right behind
+// the leader needs a driver's reaction (~0.3-0.65 s; now and then it reads
+// the move and goes with you, now and then it's caught napping), each car after that goes a beat after the one in front
+// of it — the accordion you see at a real restart. Quicker drivers react
+// quicker. Until its moment a car keeps the speed it was doing.
+function rcLeaderGo(G, order) {
+  const rc = G.rc;
+  rc.went = true; rc.wentAt = rc.t;
+  let tPrev = rc.t, first = true;
+  for (const c of order) {
+    if (c.finished || c.retired || c.pitState) continue;
+    if (first) { first = false; c._rcGoAt = rc.t; continue; }   // the leader
+    const sk = (c.driver && c.driver.skill) || 0.9;
+    const quick = Math.max(0.8, Math.min(1.2, 1.2 - (sk - 0.85) * 2.8));
+    let react;
+    if (tPrev === rc.t) {                                         // right behind the leader
+      const r = Math.random();
+      if (r < 0.12) react = 0.12 + Math.random() * 0.08;            // read it: went with the leader
+      else {
+        react = (0.30 + Math.random() * 0.35) * quick;
+        if (r > 0.85) react += 0.3 + Math.random() * 0.4;           // caught napping
+      }
+    } else react = (0.12 + Math.random() * 0.16) * quick;
+    c._rcGoAt = tPrev + react; tPrev = c._rcGoAt;
+    c._rcHoldV = c.phys.speed;
+  }
 }
 
 // You: the minimum time at every light panel, and no overtaking
@@ -362,6 +391,7 @@ function rcCheapStops(G, kind) {
   const pitsOpen = G.raceLaps > 20;
   for (const c of G.cars) {
     if (!c.ai || c.finished || c.retired || c.pitState || c.pitArmed || c.failing) continue;
+    if (c._outLap != null && c.phys.lap - c._outLap < 2) continue;  // just been in (BUILD 141)
     if (/^(inter|wet)$/.test(c.phys.compound)) continue;          // the weather decides those
     const left = G.raceLaps - c.phys.lap;
     if (left < 3) continue;
@@ -500,7 +530,7 @@ function rcDeploySC(G, dur) {
   if (rc.mode === 'restart') return;      // let this restart happen
   rc.mode = 'sc'; rc.timer = dur; rc.scCount = (rc.scCount || 0) + 1; rc.since = rc.t; rc.wasSC = true;
   rc.scLaps = 0; rc.unlapDone = false; rc.unlapMsg = false; rc.scInT = 0;
-  rc.bunched = false; rc.bunchMsg = false; rc.lightsOut = false; rc.went = false; rc.goAt = null; rc.goDist = null; rc.hang = null;
+  rc.bunched = false; rc.bunchMsg = false; rc.lightsOut = false; rc.went = false; rc.goAt = null; rc.goDist = null; rc.hang = null; rc._packV = null;
   for (const c of G.cars) { c.rcGhost = null; c.rcUnlap = false; c.rcGo = false; c.rcQueued = false; c.rcJoined = false; }
   if (rc.pl && rc.pl.pass) rcOwe(rc.pl.pass, null);
   rc.pl = { warned: 0, sec: null, pass: null, passT: 0 };
@@ -632,8 +662,11 @@ function rcScStep(G, dt) {
       rcScRemove(G);
       rc.mode = 'restart'; rc.timer = 0;
       if (rc.goAt == null) { rc.goDist = 25 + Math.random() * 150; rc.goAt = (Math.floor((lead ? lead.phys.totalDist : 0) / L) + 1) * L - rc.goDist; rc.hangPace = 0.45; rc.lightsOut = true; }
-      // you lead: the restart is yours — everyone is released at the line
-      if (lead && lead === G.player && !G.autopilot) { rc.went = true; rc.wentAt = rc.t; }
+      // you lead: the restart is yours. (BUILD 141: the field used to be
+      // released the moment the safety car pulled in, so it was already flat
+      // out on your gearbox whenever you went. Now nobody goes until you do —
+      // see rcLeaderGo — and they react like drivers, not all at once.)
+      rc._packV = lead ? lead.phys.speed : 0; rc._plLead = !!(lead && lead === G.player && !G.autopilot);
     }
   }
 
@@ -659,6 +692,9 @@ function rcScStep(G, dt) {
         const lineCrossed = c._rcLap0 != null && p.lap > c._rcLap0;
         if (c._rcLap0 == null) c._rcLap0 = p.lap;
         if (lineCrossed) c.rcGo = true;
+        // (BUILD 141) a leader who never put the hammer down: the race goes
+        // green as it crosses the line, and the field reacts from there
+        if (lineCrossed && !rc.went && c === order[0]) rcLeaderGo(G, order);
       }
       if (c.rcGo) { if (ai) { ai.rcCap = null; ai.rcNeutral = false; ai.rcRestart = false; ai.rcRestartNear = false; } continue; }
     }
@@ -681,15 +717,30 @@ function rcScStep(G, dt) {
       // the leader after lights out: hangs back from the safety car, backs the
       // pack up at its own pace, then goes where it chooses (once the safety
       // car is in the pit lane)
-      if (!rc.went && rc.mode === 'restart' && rc.goAt != null && p.totalDist >= rc.goAt) {
-        rc.went = true; rc.wentAt = rc.t; rcBanner('RESTART — GREEN AT THE LINE', 2, '#2ecc71');
+      // the pace the leader is backing the pack up at (a slow average — a
+      // launch shows up as a clear jump above it)
+      rc._packV = rc._packV == null ? p.speed : rc._packV + (p.speed - rc._packV) * Math.min(1, dt / 2.0);
+      const youLead = c.driver.player && !G.autopilot;
+      if (!rc.went && rc.mode === 'restart' && youLead) {
+        // you go when you floor it and pull clearly away from that pace
+        if (p.speed > rc._packV + 3.5 && (p.throttle || 0) > 0.6) rcLeaderGo(G, order);
+      } else if (!rc.went && rc.mode === 'restart' && rc.goAt != null && p.totalDist >= rc.goAt) {
+        rcLeaderGo(G, order);
+        rcBanner('RESTART — GREEN AT THE LINE', 2, '#2ecc71');
         rcSay('restart_go', rcPick(['Leader is going. Go, go, go! No overtaking before the line.', 'He has gone! Full power, pass after the line.']));
       }
       cap = rc.went ? null : vRef / RC_VSC_PACE * (rc.hangPace || 0.45) * (0.95 + 0.1 * Math.sin(rc.t * 0.5));
       if (!rc.went && sc && ah === sc.phys && gap < 45) cap = Math.min(cap, Math.max(0, ah.speed + 0.35 * (gap - 30)));
       c.rcQueued = true; c.rcGhost = null; c.rcDelta = null;
       if (ai) { ai.rcNeutral = true; ai.rcUnlap = false; }
-    } else if (rc.mode === 'restart' && rc.went && rc.t - (rc.wentAt || 0) > (c._rcReact || (c._rcReact = 0.12 + Math.random() * 0.33))) {
+    } else if (rc.mode === 'restart' && rc.went && rc.t < (c._rcGoAt != null ? c._rcGoAt : (rc.wentAt || 0) + 0.3)) {
+      // BUILD 141: the leader has gone but this driver hasn't reacted yet —
+      // still at the pace it was doing (never into the car ahead)
+      c.rcQueued = true; c.rcGhost = null; c.rcDelta = null;
+      const vA = ah ? ah.speed : vRef, want = RC_SC_GAP + 0.3 * p.speed;
+      cap = Math.min(c._rcHoldV != null ? c._rcHoldV : p.speed, Math.max(0, vA + 0.4 * (gap - want)));
+      if (ai) { ai.rcNeutral = true; ai.rcUnlap = false; ai.rcRestart = false; }
+    } else if (rc.mode === 'restart' && rc.went) {
       // BUILD 122: the leader has gone, so everyone goes. Flat out from a
       // fraction of a second after the leader (a driver's reaction), tucked up
       // in the tow of the car ahead; still no passing before the line, but in
@@ -723,6 +774,11 @@ function rcScStep(G, dt) {
       const vA = ah ? ah.speed : vRef;
       const want = RC_SC_GAP + 0.3 * p.speed;      // ~1.5-2 car lengths in the slow stuff, more at speed
       cap = Math.max(0, Math.min(vA + 8, vA + 0.4 * (gap - want)));
+      // (BUILD 141) while the leader is backing the pack up, the queue keeps
+      // to the pace it has been setting — it doesn't jump on every twitch of
+      // the throttle ahead, so a leader who goes can actually catch it out
+      if (rc.lightsOut && !rc.went && (rc.mode === 'restart' || rc.mode === 'scIn') && rc._packV != null)
+        cap = Math.min(cap, rc._packV + 2.5);
       c.rcTight = gap < want + 14;
       if (c.rcPastSC) { c.rcUnlap = false; }
       if (ai) { ai.rcNeutral = true; ai.rcUnlap = false; }

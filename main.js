@@ -6409,7 +6409,7 @@ function forcePitComplete(c) {
   p.puncture = 0;
   const next = (c.pitPlan && c.pitPlan.length) ? c.pitPlan.shift() : (c.pitCompound || p.compound);
   p.setTyre(c.ai ? compoundForConditions({ pitCompound: next }) : next);
-  c.pitted = true; c.pitState = null; c.pitArmed = false; c.pitArmLap = null;
+  c.pitted = true; c.pitState = null; c.pitArmed = false; c.pitArmLap = null; c._outLap = p.lap;
   c._dryMask = (c._dryMask || 0) | dryBit(p.compound);
   if (c.ai && !c.driver.player) aiPlanStops(c, null, 1.5);
   c.driveThrough = false; p.inPit = false;
@@ -6959,7 +6959,9 @@ function stepSim(dt) {
       if (pitsOpen && c.ai && !c.pitArmed && !c.pitted && !c.usedWet && G.raceLaps > 20 && c.phys.lap >= G.raceLaps - 3) { c.pitCompound = c.pitCompound || 'medium'; armPit(c); }
       // BUILD 108: worn out with too many laps left — box now (any race length;
       // races of 20 laps or fewer had every AI stop 3 laps from the end)
-      if (pitsOpen && c.ai && !c.pitArmed && aiWearStopDue(c)) {
+      // (BUILD 141: never in the two laps after a stop — fresh tyres aren't worn)
+      const justOut = c._outLap != null && c.phys.lap - c._outLap < 2;
+      if (pitsOpen && c.ai && !c.pitArmed && !justOut && aiWearStopDue(c)) {
         const owes = G.raceLaps > 20 && !c.pitted && !c.usedWet;
         const left = G.raceLaps - c.phys.lap;
         c.pitCompound = aiCompoundFor(left, owes ? c.phys.compound : null);
@@ -6972,7 +6974,7 @@ function stepSim(dt) {
       }
       if (c.ai && !c.pitArmed) weatherPitCheck(c);
       if (!c.ai && c.driver.player && G.autopilot && !c.pitArmed) autopilotPitCheck(c);
-      if (pitsOpen && c.ai && !c.pitArmed) aiUndercutCheck(c);
+      if (pitsOpen && c.ai && !c.pitArmed && !justOut) aiUndercutCheck(c);
       if (!c.ai) { c._wasPit = c._wasPitNow; c._wasPitNow = !!c.pitState; if (c.pitState) c._wasPit = false; }
       updatePitApproach(c);
       // the pit-lane machine takes over AT the pit entry (it used to start 40m
@@ -7139,6 +7141,7 @@ function stepSim(dt) {
       c.phys.setTyre(next);
       c.pitCompound = (c.pitPlan && c.pitPlan.length) ? c.pitPlan[0] : removed;
       c.pitted = true; c.pitState = null; c.pitArmed = false; c.pitArmLap = null; c.phys.inPit = false;
+      c._outLap = c.phys.lap;                     // (BUILD 141: no tyre-wear re-call on the next lap)
       c._dryMask = (c._dryMask || 0) | dryBit(next);
       if (/^(inter|wet)$/.test(next)) c.usedWet = true;
       // (BUILD 131) the rest of the race re-planned from here, whatever the stop was for
@@ -7221,5 +7224,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 140';
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 141';
 })();
