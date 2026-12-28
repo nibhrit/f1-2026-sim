@@ -927,7 +927,7 @@ function rcRedOverlay(G, hide) {
   const wet = typeof TRACK_WETNESS !== 'undefined' ? TRACK_WETNESS : 0;
   const opts = wet > 0.17 ? ['inter', 'wet'] : ['soft', 'medium', 'hard'];
   if (!rc._pick && pl) rc._pick = rcRedTyre(G, pl);
-  const rows = rc.redOrder.slice(0, 22).map((e, i) => '<div style="display:flex;gap:10px;' + (pl && e.id === pl.driver.id ? 'color:#ffd12e;font-weight:700' : '') + '"><span style="width:22px;text-align:right">' + (i + 1) + '</span><span>' + e.id + '</span></div>').join('');
+  const rows = rc.redOrder.slice(0, 22).map((e, i) => '<div style="display:flex;gap:10px;' + (pl && e.id === pl.driver.id ? 'color:#ffd12e;font-weight:700' : '') + '"><span style="width:22px;text-align:right">' + (i + 1) + '</span><span>' + (pl && e.id === pl.driver.id && pl.driver.code || e.id) + '</span></div>').join('');
   const left = Math.max(0, Math.ceil(rc.redAuto - rc.redT));
   const rkey = left + '|' + rc._pick + '|' + rc.redOrder.length;
   if (el._k === rkey) return;

@@ -165,8 +165,11 @@ function _liv(teamKey) {
 //   0 race number, big (nose top, fin)   1 driver code
 //   2 number + code (nose sides)         3 team-accent chevron (nose top)
 //   4 nose sponsor, full width (the game's own OUTLAP mark, nobody's brand)
+// (2.2) a career driver has their own number and code
+function _carNo(d) { return String(d.number != null ? d.number : CAR_NUMBERS[d.id] != null ? CAR_NUMBERS[d.id] : ''); }
+function _drvKey(d) { return d.id + (d.code ? ':' + d.code + _carNo(d) : ''); }
 function decalTex(driver, teamKey) {
-  const L = _liv(teamKey), num = String(CAR_NUMBERS[driver.id] != null ? CAR_NUMBERS[driver.id] : '');
+  const L = _liv(teamKey), num = _carNo(driver);
   const ink = _hex(L.ink), edge = L.ink === 0xffffff ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.6)';
   return _carTex(512, 384, (ctx) => {
     ctx.clearRect(0, 0, 512, 384);
@@ -176,10 +179,10 @@ function decalTex(driver, teamKey) {
     let px = 162; ctx.font = 'italic 900 ' + px + 'px Arial';
     const nw = ctx.measureText(num).width; if (nw > 236) px = Math.floor(px * 236 / nw);
     txt(num, 'italic 900 ' + px + 'px Arial', 128, 72, 10);
-    txt(driver.id || '', '900 60px Arial', 384, 69, 6);                 // 1
+    txt(driver.code || driver.id || '', '900 60px Arial', 384, 69, 6);                 // 1
     txt(num, 'italic 900 80px Arial', 64, 197, 7);                       // 2: number …
     ctx.fillStyle = _hex(L.acc); ctx.fillRect(126, 162, 6, 70);          //    divider in the team accent
-    txt(driver.id || '', '900 44px Arial', 192, 199, 5);                 //    … and code
+    txt(driver.code || driver.id || '', '900 44px Arial', 192, 199, 5);                 //    … and code
     // 3: chevron pointing at the nose tip (the cockpit is "up" in this cell)
     ctx.fillStyle = _hex(L.acc); ctx.strokeStyle = edge; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.moveTo(384, 244); ctx.lineTo(500, 146); ctx.lineTo(456, 146); ctx.lineTo(384, 206);
@@ -194,7 +197,7 @@ function decalTex(driver, teamKey) {
 // driver), a top stripe, the race number on the back. Sphere UVs: u = 0.25 is
 // the front (+z), 0.75 the back; v = 1 the crown.
 function helmetTex(driver, teamKey) {
-  const L = _liv(teamKey), mate = typeof DRIVERS !== 'undefined' ? DRIVERS.filter(d => d.team === teamKey).indexOf(driver) : 0;
+  const L = _liv(teamKey), mate = typeof DRIVERS !== 'undefined' ? DRIVERS.filter(d => d.team === teamKey).findIndex(d => d.id === driver.id) : 0;
   const shell = mate === 1 ? L.acc : L.base, stripe = mate === 1 ? L.base : L.acc;
   const swap = (_lum(shell) > 0.85 && _lum(stripe) > 0.85) ? 0x14161c : stripe;
   return _carTex(256, 128, (ctx, w, h) => {
@@ -207,7 +210,7 @@ function helmetTex(driver, teamKey) {
     ctx.fillStyle = _hex(L.third);
     for (const u of [0, 0.5]) { ctx.beginPath(); ctx.moveTo(w * (u + 0.02), h * 0.62); ctx.lineTo(w * (u + 0.20), h * 0.40); ctx.lineTo(w * (u + 0.24), h * 0.46); ctx.lineTo(w * (u + 0.06), h * 0.70); ctx.closePath(); ctx.fill(); }
     // number on the back
-    const num = String(CAR_NUMBERS[driver.id] != null ? CAR_NUMBERS[driver.id] : '');
+    const num = _carNo(driver);
     ctx.fillStyle = _hex(_lum(shell) > 0.6 ? 0x14161c : 0xffffff);
     ctx.font = '900 26px Arial'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(num, w * 0.75, h * 0.40);
@@ -617,11 +620,11 @@ function buildF1Car(teamKey, opts) {
   const mDisc = new THREE.MeshStandardMaterial({ color: 0x2b2b2f, metalness: 0.35, roughness: 0.65 });
   const drv = opts.driver || null;
   const mHelm = drv
-    ? paint({ map: _shared('helmet:' + drv.id, () => helmetTex(drv, teamKey)) })
+    ? paint({ map: _shared('helmet:' + _drvKey(drv), () => helmetTex(drv, teamKey)) })
     : new THREE.MeshStandardMaterial({ color: opts.helmet || 0xffffff, metalness: 0.3, roughness: 0.25 });
   const mVisor = new THREE.MeshStandardMaterial({ color: 0x0b0d12, metalness: 0.75, roughness: 0.08 });
   const mSuit = new THREE.MeshStandardMaterial({ color: srgb(_liv(teamKey).base), metalness: 0.05, roughness: 0.8 });
-  const mDecal = drv ? new THREE.MeshStandardMaterial({ map: _shared('decal:' + drv.id, () => decalTex(drv, teamKey)),
+  const mDecal = drv ? new THREE.MeshStandardMaterial({ map: _shared('decal:' + _drvKey(drv), () => decalTex(drv, teamKey)),
     transparent: true, alphaTest: 0.35, metalness: 0.2, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }) : null;
   [mBody, mLivery, mPod, mCover, mAcc, mCarb, mRim, mCover2, mCover2B, mHelm, mVisor].forEach(m => { m.envMapIntensity = 0.85; });
   [mBody, mLivery, mPod, mCover].forEach(m => { m.envMapIntensity = 0.6; });

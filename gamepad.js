@@ -129,7 +129,7 @@
   }
 
   // ---------- menus: move a highlight between what's on screen ----------
-  const NAV_SEL = 'button, .btn, .back-link, .track-card, .team-card, .drv-card, .opp-card, .tyre-btn, .tc-opt, [data-gv], input[type=range]';
+  const NAV_SEL = 'button, .btn, .back-link, .track-card, .team-card, .drv-card, .opp-card, .tyre-btn, .tc-opt, [data-gv], [data-act], input[type=range]';
   function visible(el) {
     if (!el || el.disabled || el.offsetParent === null) return false;
     const r = el.getBoundingClientRect();
@@ -216,6 +216,8 @@
     if (H.back && H.back()) return;
     const b = candidates().find(el => el.classList.contains('back-link'));
     if (b) { b.click(); return; }
+    const cr = document.querySelector('#screen-career:not(.hidden) [data-act="no"], #screen-career:not(.hidden) [data-act="home"], #screen-career:not(.hidden) [data-act="menu"]');
+    if (cr) { cr.click(); return; }
     tap('Escape');
   }
 

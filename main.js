@@ -407,7 +407,7 @@ const $ = id => document.getElementById(id);
 const screens = {
   main: $('screen-main'), track: $('screen-track'), raceopts: $('screen-raceopts'), team: $('screen-team'),
   opponent: $('screen-opponent'), results: $('screen-results'), pause: $('screen-pause'),
-  standings: $('screen-standings'), seasons: $('screen-seasons'), garage: $('screen-garage'),
+  career: $('screen-career'), standings: $('screen-standings'), seasons: $('screen-seasons'), garage: $('screen-garage'),
   coach: $('screen-coach'),
 };
 const hud = $('hud');
@@ -425,7 +425,15 @@ function showScreen(name) {
 }
 
 // ---------- your seat ----------
-function playerDriver() { return DRIVERS.find(d => d.player) || DRIVERS[0]; }
+// 2.2: in a career you race under your own name in a grid seat. CR.me is that
+// seat with your name, code and number laid over it (the shared driver list is
+// never changed); CR.on says whether Season mode is running for the career.
+const CR = { on: false, me: null, prev: null, warn: '' };
+const HAS_CAREER = typeof CAREER !== 'undefined' && typeof CAREERUI !== 'undefined';
+function playerDriver() { return (CR.on && CR.me) || DRIVERS.find(d => d.player) || DRIVERS[0]; }
+function driverById(id) { return CR.on && CR.me && CR.me.id === id ? CR.me : DRIVERS.find(d => d.id === id); }
+function tagOf(id) { return CR.on && CR.me && CR.me.id === id ? CR.me.code : id; }          // the 3 letters shown for a driver
+function ownTag(text) { return CR.on && CR.me && typeof text === 'string' ? text.replace(CR.re, CR.me.code) : text; }   // ...inside a message
 function setPlayerDriver(id, noSave) {
   if (!DRIVERS.some(d => d.id === id)) return;
   DRIVERS.forEach(d => { d.player = d.id === id; });
@@ -570,7 +578,10 @@ function openTeamSelect() {
 
 // ---------- input ----------
 const keys = {};
+// typing in a text box isn't driving (N used to mute the game, R reset the car)
+const typing = e => { const t = e.target; return !!t && /^(INPUT|TEXTAREA)$/.test(t.tagName || '') && !/^(range|button|checkbox|radio|file)$/.test(t.type); };
 window.addEventListener('keydown', e => {
+  if (typing(e)) return;
   keys[e.code] = true;
   AUDIO.init();
   if (e.code === 'KeyN') {
@@ -861,7 +872,10 @@ const racePrefs = (() => {
            raceDist: ['short', 'half', 'full'].includes(p.raceDist) ? p.raceDist : 'short',
            incidents: ['off', 'realistic', 'chaos'].includes(p.incidents) ? p.incidents : 'realistic' };
 })();
-function saveRacePrefs() { try { localStorage.setItem(RACE_PREFS_KEY, JSON.stringify(racePrefs)); } catch (e) {} }
+function saveRacePrefs() {
+  // (a career keeps its own AI level and distance: yours for free play stay as they are)
+  if (CR.on && CR.prev) { careerPrefs(); try { localStorage.setItem(RACE_PREFS_KEY, JSON.stringify(Object.assign({}, racePrefs, CR.prev.prefs))); } catch (e) {} return; }
+  try { localStorage.setItem(RACE_PREFS_KEY, JSON.stringify(racePrefs)); } catch (e) {} }
 function diffText(d) { return diffTier(d) + ' · ' + Math.round((d - 0.95) / (1.20 - 0.95) * 100) + '%'; }
 // the settings every new session uses (a resumed race keeps its own)
 function applyRacePrefs() { G.difficulty = racePrefs.difficulty; G.raceDist = racePrefs.raceDist; G.incidents = racePrefs.incidents; }
@@ -1072,7 +1086,7 @@ document.addEventListener('visibilitychange', () => {
 });
 $('btn-next').addEventListener('click', () => {
   // season race finished → standings; otherwise drive the GP weekend forward
-  if (G.seasonActive && G.mode === 'race') showStandings();
+  if (G.seasonActive && G.mode === 'race') { if (CR.on) CAREERUI.home(); else showStandings(); }
   else advanceWeekend();
 });
 $('btn-next2').addEventListener('click', () => { showScreen(null); advanceWeekend(); });
@@ -1086,6 +1100,7 @@ function backToMenu() {
   G.state = 'menu';
   G.weekend = false;
   G.seasonActive = false;
+  leaveCareer();
   hud.classList.remove('active');
   AUDIO.musicDuck(false);
   showScreen('main');
@@ -1767,7 +1782,7 @@ function startSession() {
   // remember whether a record already existed (so the banner means "beaten", not "first lap")
   G.hadRecord = loadRecords()[G.trackDef.id] != null;
 
-  const me = DRIVERS.find(d => d.player);
+  const me = playerDriver();
 
   // resuming a season race exactly where it was left
   const snap = G.pendingRaceSnap;
@@ -1791,6 +1806,7 @@ function startSession() {
       // qualifying-ish grid order by skill with randomness; player P3-ish for fun
       roster.sort((a,b) => (b.skill + Math.random()*0.06) - (a.skill + Math.random()*0.06));
     }
+    roster = roster.map(d => (d.player ? me : d));
     roster.forEach((d, i) => {
       const car = makeCar(d, G.track);
       const slot = gridSlot(G.track, i);
@@ -2265,6 +2281,7 @@ $('tp-confirm').addEventListener('click', () => {
 // seconds.
 const BIG_BANNER = /^(LIGHTS OUT|CHEQUERED FLAG|FINAL LAP|RACE OVER|DISQUALIFIED|QUALIFYING —|PRACTICE —|FREE PRACTICE —|QUALIFIED P|QUALIFYING SKIPPED|SESSION ENDED|RED FLAG|RESUMING|STANDING RESTART)|WINS THE RACE$|^NEW (TRACK RECORD|BEST LAP)/;
 function showBanner(text, secs, color, big) {
+  text = ownTag(text);
   if (!big && !BIG_BANNER.test(text) && G.state === 'driving') { feedMsg(text, color, secs); return; }
   banner.textContent = text;
   banner.style.color = color || '#fff';
@@ -3250,10 +3267,11 @@ function endRace() {
       else if (tn && tn.key === me.team) AUDIO.radioLine('champion_team', "And that's the constructors' title for the team. Champions!");
       else if (dn && titleState(G.seasonData).d2.id === me.id) AUDIO.radioLine('title_rival', "That's the title gone to your rival, I'm afraid.");
     }
-    saveSeason();
+    const kept = saveSeason();
     if (G.seasonData.round >= TRACKS.length) archiveSeason(G.seasonData);   // season over: into the archive
     clearRaceSnapshot();
     nextLabel = 'Standings';
+    if (CR.on) { careerAfterRace(kept); nextLabel = 'Career Home'; }
   }
   // Time gap for cars that never took the flag. They have no finishTime, so
   // work one out from how far behind they actually were and the pace they were
@@ -3274,7 +3292,7 @@ function endRace() {
   G.projFromLap = null;
   const title = 'Race — ' + G.trackDef.gp
     + (projLap ? ' · PROJECTED: race ended on lap ' + projLap : '')
-    + (flCar ? ' · FASTEST LAP: ' + flCar.driver.id + ' ' + fmtTime(flCar.bestLap) : '')
+    + (flCar ? ' · FASTEST LAP: ' + tagOf(flCar.driver.id) + ' ' + fmtTime(flCar.bestLap) : '')
     + (G.rivalRecap ? ' · ' + G.rivalRecap : '');
   G.rivalRecap = null;
   if (myPos >= 1 && myPos <= 3) {
@@ -3295,7 +3313,7 @@ function showPodium(pos) {
   G.state = 'results';
   hud.classList.remove('active');
   banner.style.display = 'none';
-  const me = DRIVERS.find(d => d.player);
+  const me = playerDriver();
   const posEl = $('podium-pos');
   posEl.textContent = 'P' + pos;
   posEl.className = 'p' + pos;
@@ -3406,6 +3424,9 @@ function showResults(title, rows, nextLabel) {
   $('results-sub').textContent = title.split(' — ')[1] || '';
   { const pc = $('results-pace'); if (pc) pc.textContent = paceCheckText(); }
   renderChampNews();
+  { const el = $('results-career'); if (el) { const h = CR.on && G.mode === 'race' ? CAREERUI.raceHTML() : ''; el.innerHTML = h; el.classList.toggle('hidden', !h); screens.results.classList.toggle('with-career', !!h); } }
+  // a counted season race can't be run again: that would score the round twice
+  $('btn-restart').classList.toggle('hidden', !!(G.seasonActive && G.mode === 'race'));
   const tbl = $('results-table');
   tbl.innerHTML = '';
   rows.forEach(r => {
@@ -3434,7 +3455,7 @@ function champLines(news, sd) {
   for (const n of news || []) {
     const togo = n.left > 0 ? 'with ' + n.left + (n.left === 1 ? ' race' : ' races') + ' to go' : 'at the final round';
     if (n.kind === 'driver') {
-      const d = DRIVERS.find(x => x.id === n.id), mine = n.id === me.id;
+      const d = driverById(n.id), mine = n.id === me.id;
       out.push({ big: '\u{1F451} ' + (mine ? 'You are the World Champion' : (d ? d.name : n.id) + ' — World Champion'),
         small: (sd ? seasonTitle(sd) + ' · ' : '') + 'Drivers\' title clinched ' + togo, mine });
     } else {
@@ -3464,15 +3485,22 @@ function advanceWeekend() {
 
 // ---------- season mode (24-round championship of GP weekends) ----------
 const SEASON_POINTS = [25,18,15,12,10,8,6,4,2,1];
+// (2.2) two save slots, one engine: Season mode's own, and the career's.
+const FREE_SEASON = 'f1sim_season';
+function seasonKey() { return CR.on ? CAREER.SEASON_KEY : FREE_SEASON; }
+function raceKey() { return CR.on ? CAREER.RACE_KEY : 'f1sim_race'; }
+function readSlot(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+function bothSlots() { return HAS_CAREER ? [FREE_SEASON, CAREER.SEASON_KEY] : [FREE_SEASON]; }
 function loadSeason() {
-  try { return JSON.parse(localStorage.getItem('f1sim_season') || 'null'); }
+  try { return JSON.parse(localStorage.getItem(seasonKey()) || 'null'); }
   catch(e) { return null; }
 }
 function saveSeason() {
-  try { localStorage.setItem('f1sim_season', JSON.stringify(G.seasonData)); } catch(e) {}
+  try { localStorage.setItem(seasonKey(), JSON.stringify(G.seasonData)); return true; }
+  catch(e) { console.warn('[season] not saved', e); showBanner('NOT SAVED — THIS BROWSER\'S STORAGE IS FULL', 5, '#ff8a85', true); return false; }
 }
 function clearSeason() {
-  try { localStorage.removeItem('f1sim_season'); } catch(e) {}
+  try { localStorage.removeItem(seasonKey()); } catch(e) {}
 }
 // rebuild constructors' points from driver points (migration for old saves)
 function rebuildTeamPoints(points) {
@@ -3498,12 +3526,13 @@ function normalizeSeason(saved) {
     rounds: saved.rounds || [],
     quali: saved.quali || null,
   });
-  if (!sd.num) { sd.num = nextSeasonNum(); try { localStorage.setItem('f1sim_season', JSON.stringify(sd)); } catch (e) {} }
+  if (!sd.num) { sd.num = nextSeasonNum(); try { localStorage.setItem(seasonKey(), JSON.stringify(sd)); } catch (e) {} }
   return sd;
 }
 function freshSeason() {
-  return { num: nextSeasonNum(), name: null, started: Date.now(), round: 0, points: {}, teamPoints: {}, history: [],
-           rounds: [], quali: null, session: null, grid: null, playerId: playerDriver().id };
+  const me = playerDriver();
+  return Object.assign({ num: nextSeasonNum(), name: null, started: Date.now(), round: 0, points: {}, teamPoints: {}, history: [],
+           rounds: [], quali: null, session: null, grid: null, playerId: me.id }, CR.on ? { careerId: me.careerId, playerName: me.name } : {});
 }
 
 // ---------- past seasons (BUILD 132) ----------
@@ -3524,7 +3553,7 @@ function nextSeasonNum() {
   let n = 0;
   try { n = parseInt(localStorage.getItem(SEASON_SEQ_KEY) || '0', 10) || 0; } catch (e) {}
   loadArchive().forEach(x => { if (x.num > n) n = x.num; });
-  try { const cur = JSON.parse(localStorage.getItem('f1sim_season') || 'null'); if (cur && cur.num > n) n = cur.num; } catch (e) {}
+  bothSlots().forEach(k => { const cur = readSlot(k); if (cur && cur.num > n) n = cur.num; });
   n += 1;
   try { localStorage.setItem(SEASON_SEQ_KEY, String(n)); } catch (e) {}
   return n;
@@ -3569,7 +3598,7 @@ function checkClinch(sd) {
 function clinchPreview(sd) {
   const st = titleState(sd), lines = [], gp = TRACKS[sd.round] ? TRACKS[sd.round].gp : '';
   if (st.left <= 0) return lines;
-  const nm = id => { const d = DRIVERS.find(x => x.id === id); return d ? d.name : id; };
+  const nm = id => { const d = driverById(id); return d ? d.name : id; };
   const cl = sd.clinch || {};
   if (!cl.driver && st.d1.pts > 0) {
     if (st.left === 1) lines.push({ kind: 'decider', text: 'TITLE DECIDER at the ' + gp + ' — ' + nm(st.d1.id) + ' leads ' + nm(st.d2.id) + ' by ' + st.dGap + (st.dGap === 1 ? ' point' : ' points'), me: [st.d1.id, st.d2.id].includes(playerDriver().id) });
@@ -3597,7 +3626,7 @@ function archiveSeason(sd) {
   a.push({
     num: sd.num, name: sd.name || null, started: sd.started || null, ended: Date.now(),
     done: sd.round >= TRACKS.length, roundsDone: sd.round, total: TRACKS.length,
-    playerId: sd.playerId || null, playerName: me ? me.name : sd.playerId, playerTeam: me ? me.team : null,
+    playerId: sd.playerId || null, playerName: sd.playerName || (me ? me.name : sd.playerId), playerTeam: me ? me.team : null, careerId: sd.careerId || undefined,
     points: sd.points, teamPoints: sd.teamPoints, history: sd.history || [], rounds: sd.rounds || [],
     clinch: sd.clinch || null,
   });
@@ -3671,7 +3700,7 @@ function restoreRace(snap) {
   if (snap.weather) { G.weather = snap.weather; setWetness(G.weather.wetness); applyWeatherVisuals(); }
 
   snap.cars.forEach(cs => {
-    const d = DRIVERS.find(x => x.id === cs.id);
+    const d = driverById(cs.id);
     if (!d) return;
     const car = makeCar(d, t);
     const p = car.phys;
@@ -3776,7 +3805,7 @@ function restoreRace(snap) {
 }
 
 // ---------- mid-race snapshot (season only, written once per lap) ----------
-const RACE_SNAP_KEY = 'f1sim_race', RACE_SNAP_V = 1;
+const RACE_SNAP_V = 1;                  // (the key: raceKey())
 
 function saveRaceSnapshot() {
   if (!G.seasonActive || G.mode !== 'race' || !G.raceStarted) return;
@@ -3834,16 +3863,16 @@ function saveRaceSnapshot() {
         bestCheckpoints: G.bestCheckpoints, refCheckpoints: G.refCheckpoints, refTime: G.refTime,
       },
     };
-    localStorage.setItem(RACE_SNAP_KEY, JSON.stringify(snap));
+    localStorage.setItem(raceKey(), JSON.stringify(snap));
   } catch(e) {}
 }
 function loadRaceSnapshot() {
   try {
-    const s = JSON.parse(localStorage.getItem(RACE_SNAP_KEY) || 'null');
+    const s = JSON.parse(localStorage.getItem(raceKey()) || 'null');
     return (s && s.v === RACE_SNAP_V) ? s : null;
   } catch(e) { return null; }
 }
-function clearRaceSnapshot() { try { localStorage.removeItem(RACE_SNAP_KEY); } catch(e) {} }
+function clearRaceSnapshot() { try { localStorage.removeItem(raceKey()); } catch(e) {} }
 
 // remember exactly where we are inside a weekend, so quitting mid-session
 // resumes there instead of restarting the round
@@ -3931,8 +3960,8 @@ function renderStandingsTable() {
       if (h) {
         const winner = DRIVERS.find(d => d.id === h.winnerId);
         if (winner) sw = teamSwatch(winner.team);
-        val = 'W: ' + h.winnerId + ' · You: P' + h.playerPos
-          + (h.flId ? ' · <span style="color:#a640ff">FL ' + h.flId + '</span>' : '');
+        val = 'W: ' + tagOf(h.winnerId) + ' · You: P' + h.playerPos
+          + (h.flId ? ' · <span style="color:#a640ff">FL ' + tagOf(h.flId) + '</span>' : '');
       } else if (isNext) {
         val = 'NEXT →';
       } else {
@@ -3951,7 +3980,7 @@ function renderStandingsTable() {
       const crownD = sd.clinch && sd.clinch.driver && sd.clinch.driver.id === d.id ? ' \u{1F451}' : '';
       div.innerHTML = '<span class="r-pos">'+(i+1)+'</span>'
         + teamSwatch(d.team)
-        + '<span class="r-name">'+d.name+crownD+'</span><span class="r-time">'+(sd.points[d.id]||0)+' pts</span>';
+        + '<span class="r-name">'+psEsc(driverById(d.id).name)+crownD+'</span><span class="r-time">'+(sd.points[d.id]||0)+' pts</span>';
       tbl.appendChild(div);
     });
   }
@@ -3973,12 +4002,12 @@ function showStandings() {
   const done = sd.round >= TRACKS.length || !TRACKS[sd.round];
   const order = DRIVERS.slice().sort((a,b) => (sd.points[b.id]||0) - (sd.points[a.id]||0));
   $('standings-sub').textContent = seasonTitle(sd) + ' · ' + (done
-    ? 'SEASON COMPLETE — Champion: ' + order[0].name
+    ? 'SEASON COMPLETE — Champion: ' + driverById(order[0].id).name
     : 'After Round ' + sd.round + ' of ' + TRACKS.length + ' — Next: ' + TRACKS[sd.round].gp);
   // (BUILD 132) champions decided, or who can settle it next time out
   {
     const el = $('standings-title'), cl = sd.clinch || {}, parts = [];
-    const nm = id => { const d = DRIVERS.find(x => x.id === id); return d ? d.name : id; };
+    const nm = id => { const d = driverById(id); return d ? d.name : id; };
     if (cl.driver) parts.push('\u{1F451} ' + nm(cl.driver.id) + ' — World Champion · clinched in Round ' + cl.driver.round);
     if (cl.team) parts.push('\u{1F451} ' + TEAMS[cl.team.key].name + ' — Constructors\' Champions · clinched in Round ' + cl.team.round);
     if (!done) clinchPreview(sd).forEach(l => parts.push(l.text));
@@ -3986,6 +4015,8 @@ function showStandings() {
   }
   setStandingsView('drivers'); // default view is always Drivers
   $('btn-nextround').classList.toggle('hidden', done);
+  $('btn-newseason').classList.toggle('hidden', CR.on);
+  { const b = $('btn-career-home'); if (b) b.classList.toggle('hidden', !CR.on); }
   hud.classList.remove('active');
   showScreen('standings');
 }
@@ -3998,6 +4029,115 @@ $('btn-newseason').addEventListener('click', () => {
   startSeasonRound();
 });
 $('btn-standings-menu').addEventListener('click', backToMenu);
+{ const b = $('btn-career-home'); if (b) b.addEventListener('click', () => CAREERUI.home()); }
+
+// ---------- driver career (2.2: career.js, careerui.js) ----------
+// The career IS Season mode, run in its own save slot (seasonKey / raceKey).
+// This is the bridge: step in and out of it, pass each result on, and start,
+// resume or finish its seasons.
+const CM = HAS_CAREER ? new CAREER.CareerManager(CAREER.makeEnv({ TEAMS, TEAM_PACE, DRIVERS, TRACKS, carPace }), (() => { try { return window.localStorage; } catch (e) { return null; } })()) : null;
+function careerPrefs() { if (CM && CM.state) { CM.state.settings.difficulty = racePrefs.difficulty; CM.state.settings.raceDist = racePrefs.raceDist; careerSave(); } }
+function careerSave() { const ok = CM.save(); CR.warn = ok ? '' : CM.saveError; return ok; }
+function careerSeat() {
+  const st = CM.state, id = st.season ? st.season.seat : st.contract.seat, seat = DRIVERS.find(d => d.id === id), p = st.profile;
+  CR.me = Object.assign(Object.create(seat), { name: p.name, code: p.code, number: p.number, careerId: st.id });
+  CR.re = new RegExp('\\b' + id + '\\b', 'g');
+  setPlayerDriver(id, true);
+}
+function enterCareer() {
+  if (!CM || !CM.state) return false;
+  if (!CR.on) {
+    CR.prev = { seat: (DRIVERS.find(d => d.player) || DRIVERS[0]).id, prefs: { difficulty: racePrefs.difficulty, raceDist: racePrefs.raceDist } };
+    CR.on = true;
+    racePrefs.difficulty = CM.state.settings.difficulty; racePrefs.raceDist = CM.state.settings.raceDist;
+    applyRacePrefs(); syncDiffUI(); syncDistButtons();
+  }
+  careerSeat();
+  const sd = loadSeason();
+  G.seasonData = sd && typeof sd.round === 'number' ? normalizeSeason(sd) : { round: 0, points: {}, teamPoints: {}, history: [], rounds: [] };
+  if (CM.state.phase === 'season') CM.sync(G.seasonData);
+  return true;
+}
+function leaveCareer() {
+  if (!CR.on) return;
+  CR.on = false; CR.me = null;
+  Object.assign(racePrefs, CR.prev.prefs); applyRacePrefs(); syncDiffUI(); syncDistButtons();
+  setPlayerDriver(CR.prev.seat, true);
+  CR.prev = null;
+  const sd = loadSeason();                                  // Season mode's own save again
+  G.seasonData = sd && typeof sd.round === 'number' ? normalizeSeason(sd) : { round: 0, points: {}, teamPoints: {}, history: [] };
+}
+// is the career's season where the career says it is?  ok | missing
+function careerSeasonOK() { const sd = G.seasonData; return CM.state.phase !== 'season' || (sd && sd.num === CM.state.season.num && Array.isArray(sd.rounds) && sd.rounds.length === sd.round); }
+function careerAfterRace(kept) {
+  CM.sync(G.seasonData);
+  CR.last = CM.view && CM.view.ledger.length ? { row: CM.view.ledger[CM.view.ledger.length - 1], rep: CM.state.rep } : null;
+  if (G.seasonData.round >= TRACKS.length) { const h = CM.finishSeason(G.seasonData); if (CR.last) CR.last.end = h; }
+  const ok = careerSave();
+  if (!kept) CR.warn = 'This race was not saved: this browser\'s storage is full. Export your career now, or free some space.';
+  if (!ok || !kept) showBanner('CAREER NOT SAVED', 5, '#ff8a85', true);
+}
+// the one button: whatever comes next in this career
+function careerContinue() {
+  if (!enterCareer()) return;
+  const st = CM.state;
+  if (st.phase === 'review') { CAREERUI.review(); return; }
+  if (st.phase === 'ready') {
+    archiveSavedSeason(); clearSeason(); clearRaceSnapshot();
+    G.seasonData = freshSeason(); CM.beginSeason(G.seasonData.num); saveSeason(); careerSave();
+    startSeasonRound(); return;
+  }
+  if (!careerSeasonOK()) { CAREERUI.home(); return; }        // (the dashboard explains and offers a way out)
+  if (G.seasonData.round >= TRACKS.length) { CM.finishSeason(G.seasonData); careerSave(); CAREERUI.review(); return; }
+  if (G.seasonData.session) openSeason(); else startSeasonRound();
+}
+// the season's own save is gone or unreadable: run that season again from round 1
+function careerRestartSeason() {
+  enterCareer(); clearSeason(); clearRaceSnapshot();
+  G.seasonData = freshSeason(); CM.beginSeason(G.seasonData.num); saveSeason(); careerSave(); CAREERUI.home();
+}
+function careerRetire() {                                    // -> finished careers; the season so far goes to Past Seasons
+  enterCareer(); archiveSavedSeason();
+  if (!CM.archive()) { CR.warn = CM.saveError; return false; }
+  clearSeason(); clearRaceSnapshot(); return true;
+}
+function careerCreate(f) {
+  if (CM.state && !careerRetire()) return false;
+  leaveCareer(); CM.create(f); careerSave(); enterCareer(); return true;
+}
+function careerExport() { enterCareer(); return CM.exportJSON(CM.state.phase === 'season' ? loadSeason() : null, loadArchive()); }
+// all or nothing: if any part can't be written, everything goes back as it was
+function careerImport(txt) {
+  const x = CAREER.CareerManager.read(CM.env, txt);          // throws, with the reason, before anything is touched
+  if (CM.state) enterCareer();
+  const keys = [CAREER.KEY, CAREER.BAK, CAREER.OLD, CAREER.SEASON_KEY, CAREER.RACE_KEY, SEASON_ARCHIVE_KEY], was = keys.map(k => localStorage.getItem(k));
+  try {
+    if (CM.state && CM.state.id !== x.career.id) { if (!careerRetire()) throw new Error(CM.saveError); }
+    leaveCareer();
+    let arch = loadArchive().filter(a => a.careerId !== x.career.id);
+    const free = readSlot(FREE_SEASON), used = new Set(arch.map(a => a.num).concat(free && free.num ? [free.num] : []));
+    // a season number already taken here gets a new one, everywhere it's mentioned
+    const map = {}, renum = q => { const old = q.num; if (used.has(old)) q.num = Math.max(nextSeasonNum(), ...Array.from(used, n => n + 1)); used.add(q.num); map[old] = q.num; };
+    x.seasons.sort((a, b) => a.num - b.num).forEach(renum); if (x.season) renum(x.season);
+    x.career.history.forEach(h => { h.num = map[h.num] || h.num; }); if (x.career.season) x.career.season.num = map[x.career.season.num] || x.career.season.num;
+    arch = arch.concat(x.seasons).sort((a, b) => a.num - b.num);
+    localStorage.setItem(SEASON_ARCHIVE_KEY, JSON.stringify(arch));
+    if (x.season) localStorage.setItem(CAREER.SEASON_KEY, JSON.stringify(x.season)); else localStorage.removeItem(CAREER.SEASON_KEY);
+    localStorage.removeItem(CAREER.RACE_KEY);
+    CM.state = x.career; CM.status = 'none'; CM.view = null;
+    if (!CM.save()) throw new Error(CM.saveError);
+  } catch (e) {
+    keys.forEach((k, i) => { try { if (was[i] == null) localStorage.removeItem(k); else localStorage.setItem(k, was[i]); } catch (er) {} });
+    leaveCareer(); CM.load();
+    throw new Error(/quota|exceeded/i.test(e.name + e.message) ? 'there is not enough storage space in this browser' : e.message);
+  }
+  CR.warn = ''; enterCareer(); return true;
+}
+if (CM) {
+  CM.load();
+  CAREERUI.init({ CM, CR, G, showScreen, fmtTime, diffText, racePrefs, enter: enterCareer, leave: leaveCareer, seasonOK: careerSeasonOK, go: careerContinue, restartSeason: careerRestartSeason, retire: careerRetire, create: careerCreate, exportText: careerExport, importText: careerImport,
+    standings: () => { enterCareer(); showStandings(); }, past: () => showPastSeasons('career'), menu: backToMenu, save: careerSave, hud: () => hud.classList.remove('active') });
+}
 
 // ---------- Past Seasons screen (BUILD 132) ----------
 // Seasons list -> one season (rounds, drivers, constructors, rename) -> one
@@ -4007,16 +4147,17 @@ function psEsc(x) { return String(x == null ? '' : x).replace(/[&<>"]/g, c => ({
 // every season: the archive, plus the one being raced if it isn't in there yet
 function psAll() {
   const a = loadArchive().map(x => Object.assign({ live: false }, x));
-  const cur = loadSeason();
-  if (cur && cur.num && cur.round > 0 && !a.some(x => x.num === cur.num)) {
+  for (const slot of bothSlots()) {
+    const cur = readSlot(slot);
+    if (!(cur && cur.num && cur.round > 0 && !a.some(x => x.num === cur.num))) continue;
     const me = DRIVERS.find(d => d.id === cur.playerId);
     a.push({ num: cur.num, name: cur.name || null, live: true, done: cur.round >= TRACKS.length, roundsDone: cur.round, total: TRACKS.length,
-      playerId: cur.playerId, playerName: me ? me.name : cur.playerId, playerTeam: me ? me.team : null,
+      playerId: cur.playerId, careerId: cur.careerId, playerName: cur.playerName || (me ? me.name : cur.playerId), playerTeam: me ? me.team : null,
       points: cur.points || {}, teamPoints: cur.teamPoints || {}, history: cur.history || [], rounds: cur.rounds || [], clinch: cur.clinch || null });
   }
   return a.sort((x, y) => y.num - x.num);
 }
-function psDriverName(id, fallback) { const d = DRIVERS.find(x => x.id === id); return d ? d.name : (fallback || id); }
+function psDriverName(id, fallback) { if (PS.ctx && PS.ctx.careerId && PS.ctx.playerId === id && PS.ctx.playerName) return PS.ctx.playerName; const d = DRIVERS.find(x => x.id === id); return d ? d.name : (fallback || id); }
 function psTeamOf(id, fallback) { const d = DRIVERS.find(x => x.id === id); return d ? d.team : fallback; }
 function psSw(team) { return TEAMS[team] ? teamSwatch(team) : '<span style="width:5px;height:14px"></span>'; }
 function psStatus(x) {
@@ -4050,9 +4191,10 @@ function psRender() {
     $('ps-tabs').innerHTML = '';
     if (!all.length) { body.innerHTML = '<div class="ps-empty">No seasons yet. Finish a round in Season mode and it will be kept here — qualifying and race, every round.</div>'; return; }
     all.forEach(x => {
+      PS.ctx = x;
       const o = seasonOrders(x), champ = o.drivers[0], myPos = o.drivers.findIndex(d => d.id === x.playerId) + 1;
       const lead = x.done ? 'Champion ' : 'Leader ';
-      psRow('<span class="r-name">' + psEsc(seasonTitle(x)) + ' &nbsp;' + psStatus(x) + '<br><span style="font-size:12px;color:#8fa3c8;font-weight:400">'
+      psRow('<span class="r-name">' + psEsc(seasonTitle(x)) + ' &nbsp;' + psStatus(x) + (x.careerId ? ' <span class="ps-st ps-car">CAREER</span>' : '') + '<br><span style="font-size:12px;color:#8fa3c8;font-weight:400">'
         + lead + psEsc(psDriverName(champ.id)) + ' · Constructors: ' + psEsc(TEAMS[o.teams[0].key] ? TEAMS[o.teams[0].key].name : '') + '</span></span>'
         + '<span class="r-time">You (' + psEsc(x.playerName || '') + '): P' + (myPos || '-') + ' · ' + ((x.points || {})[x.playerId] || 0) + ' pts</span>',
         () => { PS.view = 'season'; PS.num = x.num; PS.tab = 'rounds'; psRender(); });
@@ -4061,6 +4203,7 @@ function psRender() {
   }
   const x = all.find(e => e.num === PS.num);
   if (!x) { PS.view = 'list'; return psRender(); }
+  PS.ctx = x;
   if (PS.view === 'season') {
     $('ps-head').textContent = seasonTitle(x);
     $('ps-sub').innerHTML = psStatus(x) + ' &nbsp; Your seat: ' + psEsc(x.playerName || '') + (x.playerTeam && TEAMS[x.playerTeam] ? ' · ' + psEsc(TEAMS[x.playerTeam].name) : '');
@@ -4122,8 +4265,7 @@ function psRender() {
 function psRename(num, name) {
   const a = loadArchive(), e = a.find(x => x.num === num);
   if (e) { e.name = name || null; saveArchive(a); }
-  const cur = loadSeason();
-  if (cur && cur.num === num) { cur.name = name || null; try { localStorage.setItem('f1sim_season', JSON.stringify(cur)); } catch (er) {} }
+  bothSlots().forEach(k => { const cur = readSlot(k); if (cur && cur.num === num) { cur.name = name || null; try { localStorage.setItem(k, JSON.stringify(cur)); } catch (er) {} } });
   if (G.seasonData && G.seasonData.num === num) G.seasonData.name = name || null;
 }
 function showPastSeasons(from) {
@@ -4134,7 +4276,7 @@ function showPastSeasons(from) {
 $('ps-back').addEventListener('click', () => {
   if (PS.view === 'round') { PS.view = 'season'; return psRender(); }
   if (PS.view === 'season') { PS.view = 'list'; return psRender(); }
-  if (PS.from === 'standings') showStandings(); else showScreen('main');
+  if (PS.from === 'career') CAREERUI.home(); else if (PS.from === 'standings') showStandings(); else showScreen('main');
 });
 $('btn-past-seasons').addEventListener('click', () => showPastSeasons('main'));
 
@@ -4538,7 +4680,7 @@ function updateBattleRadio(dt) {
 // radio: queued engineer calls, one at a time, never over another banner
 function radio(text) {
   if (!G.radioQ) G.radioQ = [];
-  if (G.radioQ.length < 4) G.radioQ.push(text);
+  if (G.radioQ.length < 4) G.radioQ.push(ownTag(text));
 }
 function pumpRadio() {
   if (!G.radioQ || !G.radioQ.length) return;
@@ -4972,7 +5114,7 @@ function updateHUD() {
         + '<span class="p-num">'+(i+1)+'</span>'
         + '<span class="p-swatch" style="background:'+sw+'"></span>'
         + tyreDot(c.phys.compound)
-        + '<span class="p-name">'+c.driver.id+pitTag+penTag+flTag(c)+'</span>'
+        + '<span class="p-name">'+tagOf(c.driver.id)+pitTag+penTag+flTag(c)+'</span>'
         + '<span class="p-gap">'+gap+'</span></div>';
     });
     panel.style.display = 'block';
@@ -4981,7 +5123,7 @@ function updateHUD() {
     // AI times appear as each car actually completes its lap
     const rows = G.qualiAITimes.map(q => ({ name:q.driver.id, time:q.driven ? q.time : 99998, me:false, team:q.driver.team, tyre:q.tyre }));
     // the player's badge tracks the tyre they're on right now
-    rows.push({ name:p.driver.id, time:p.bestLap || 99999, me:true, team:p.driver.team, tyre:p.phys.compound });
+    rows.push({ name:tagOf(p.driver.id), time:p.bestLap || 99999, me:true, team:p.driver.team, tyre:p.phys.compound });
     rows.sort((a,b)=>a.time-b.time);
     myPos = rows.findIndex(r => r.me) + 1; fieldN = rows.length;
     if (!(p.bestLap > 0)) myPos = 0;            // no time set yet: no position
@@ -5165,7 +5307,7 @@ function introCamera(dt) {
       const c = G.cars[best], tm = TEAMS[c.driver.team];
       $('ri-pos').textContent = 'P' + (best + 1);
       $('ri-sw').style.background = '#' + tm.color.toString(16).padStart(6, '0');
-      $('ri-code').textContent = c.driver.id;
+      $('ri-code').textContent = tagOf(c.driver.id);
       $('ri-name').textContent = c.driver.name.toUpperCase() + '  ·  ' + tm.name.toUpperCase();
     }
   }
@@ -5689,7 +5831,7 @@ function addPenalty(car, secs, reason, kind) {
 function stewardMsg(text, kind) {
   // (other cars' business stays small and short; yours is highlighted)
   const mine = G.player && text.indexOf(G.player.driver.id) >= 0;
-  feedMsg(text, null, mine ? 4 : 3, (kind === 'limits' ? 'limits' : 'coll') + (mine ? ' me' : ''));
+  feedMsg(ownTag(text), null, mine ? 4 : 3, (kind === 'limits' ? 'limits' : 'coll') + (mine ? ' me' : ''));
 }
 
 // track-limits monitor: all four wheels beyond the line, carrying speed, for a
@@ -7311,5 +7453,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 145' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 146' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
 })();
