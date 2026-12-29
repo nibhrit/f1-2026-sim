@@ -200,6 +200,13 @@ function aiLineData(track, q, grip) {
   return (V[key] = aiLineSpeeds(track, rl, g));
 }
 
+// Reaction to the lights (s). BUILD 147: quicker. A person sees the lights,
+// presses, and the pedal takes a moment: ~0.25 s before the car moves. The AI
+// used to average about the same (BUILD 143), so its old edge off the line was
+// gone and you gained places at every start. Now it averages ~0.04 s, still a
+// bit different for each driver: near enough the live game's starts.
+const AI_START = { base: 0, spread: 0.05, loose: 0.05, slow: 0.2 };
+
 // ---- racecraft tuning (OUTLAP 2.2) — see docs/AI_RACECRAFT.md ----
 const AI_RC = {
   range: 22,        // m: how far back a neutral driver starts thinking about a move
@@ -409,8 +416,8 @@ class AIDriver {
   // and more repeatable for a consistent driver; now and then a poor getaway.
   onLightsOut() {
     const loose = 1 - this.P.consistency;
-    this._react = 0.16 + 0.10 * this.rnd() + 0.14 * loose * this.rnd() + Math.max(0, 1 - (this.skill.exit || 1)) * 0.8;
-    if (this.rnd() < 0.08 * loose) this._react += 0.15 + 0.15 * this.rnd();
+    this._react = AI_START.base + AI_START.spread * this.rnd() + AI_START.loose * loose * this.rnd() + Math.max(0, 1 - (this.skill.exit || 1)) * AI_START.slow;
+    if (this.rnd() < 0.08 * loose) this._react += 0.10 + 0.10 * this.rnd();   // the odd one is caught napping
     this._openT = 45;                      // s: opening-lap traffic, everyone just finds a gap
     this.attack = null; this._setup = null; this._def = null; this._rejoin = null; this._cede = null; this.rcState = 'LINE';
   }
@@ -752,8 +759,10 @@ class AIDriver {
       return best;
     };
     // BUILD 144: a car standing still in our lane up the road (it never left the
-    // grid, or it's stopped): pick a side early, whoever else is in between
-    if (!AI_CTRL.noDodge && !this._dodge && this.laneOverride == null && !this.rcNeutral && v > 1.5 && this._tick % 6 === 0) {
+    // grid, or it's stopped): pick a side early, whoever else is in between.
+    // (BUILD 147: not in the first 1.2 s after the lights. A car that's a tenth
+    // slower to react isn't stranded, and swerving round it slowed the whole grid)
+    if (!AI_CTRL.noDodge && !this._dodge && this.laneOverride == null && !this.rcNeutral && v > 1.5 && !(this._openT > 43.8) && this._tick % 6 === 0) {
       let pk = null, pg = Math.max(35, v * 2);
       for (const o of allCars) {
         if (o === car || o.finished || o.dead || o.inPit || o.speed > 1.2) continue;
@@ -801,7 +810,7 @@ class AIDriver {
       // BUILD 122: the car that overtook us under the VSC / safety car is
       // giving the place back — go straight round it
       const owed = (this.rcPassOk && laneAhead === this.rcPassOk) || (this.passOk && laneAhead === this.passOk);
-      if (owed || ((roadOK || (this.rcUnlap && vs < v + 1)) && !laneAhead.pitBound && (this.rcUnlap || vs < 0.7 * ref - 1 || (launch && vs < 0.8 * ref - 0.5 && v > vs - 1) || (launch && vs < 1 && v > 1.5)) && (laneAhead.decelNow || 0) < 8)) {
+      if (owed || ((roadOK || (this.rcUnlap && vs < v + 1)) && !laneAhead.pitBound && (this.rcUnlap || vs < 0.7 * ref - 1 || (launch && vs < 0.8 * ref - 0.5 && v > vs - 1) || (launch && vs < 1 && v > 1.5 && !(this._openT > 43.8))) && (laneAhead.decelNow || 0) < 8)) {
         const best = dodgeLane(laneAhead, laneGap, 0);
         if (best != null) this._dodge = { lane: best, car: laneAhead, t: 4 };
       }

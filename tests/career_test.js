@@ -44,6 +44,7 @@ console.log('\nReputation after a race');
   j = J(round(0, { ALB: 12, HAD: 20 }, null), 'ALB', null, 6); ok('...and with no teammate to judge by: exactly 0', j.d === 0 && !j.lines.length);
   j = J(round(0, { ALB: 1, SAI: 8 }, { ALB: 1, SAI: 9 }), 'ALB', 'SAI', 5); ok('win from pole in a midfield car', j.d === 50 + 48 + 20 + 24 + 5 + 15, lines(j));
   j = J(round(0, { VER: 8, HAD: 12 }, null), 'VER', 'HAD', 1); ok('P8 in the quickest car is a bad day', j.d === 10 - 36 + 15, lines(j));
+  { const a = env.rankAt('audi', 'australia'), p = q => J(round(0, { HUL: q, BOR: 20 }, { HUL: 9, BOR: 20 }), 'HUL', 'BOR', a).d; ok('P4 in an Audi: +1.26, and more than P9 earns', p(4) === 126 && p(9) < p(4), [p(4), p(9)]); }
   ok('every line says why', j.lines.every(l => l.t.length > 5 && l.d));
   j = J(round(0, { ALB: 20 }, null, { row: { ALB: { st: 'dnf', txt: 'DNF — terminal damage', pts: 0 } } }), 'ALB', 'SAI', 5); ok('crash: -0.5, and beaten by teammate', j.d === -65, lines(j));
   j = J(round(0, { ALB: 20 }, null, { row: { ALB: { st: 'dnf', txt: 'DNF — gearbox failure' } } }), 'ALB', 'SAI', 5); ok('breakdown: not your fault, no change', j.d === 0 && j.mech, lines(j));

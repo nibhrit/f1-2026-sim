@@ -46,7 +46,7 @@ Judged against what your car should do **at that circuit**: `carPace` ranks the 
 | Each race | |
 |---|---|
 | Win / podium / points finish (the best one) | +0.50 / +0.30 / +0.10 |
-| Each place above or below the car's range | ±0.06, at most ±0.48 |
+| Each place above or below the car's range | ±0.06, at most +0.72 (12 places) or −0.48 (8 places) |
 | Pole | +0.20 |
 | Each qualifying place above or below | ±0.03, at most ±0.24 |
 | Teammate: race / qualifying | ±0.15 / ±0.05 |

@@ -27,7 +27,7 @@ const CAREER = (function () {
   const REP = {
     start: 3000, max: 10000,
     win: 50, podium: 30, points: 10,     // one of these, the best that applies
-    place: 6, placeCap: 48,              // each place better / worse than the car should manage at this circuit
+    place: 6, placeCap: 72, placeLoss: 48,   // each place better / worse than the car should manage at this circuit, and the most either way
     crash: -50, dsq: -100,
     pole: 20, qplace: 3, qplaceCap: 24,
     mateRace: 15, mateQuali: 5,
@@ -90,7 +90,7 @@ const CAREER = (function () {
     else {
       if (me.p === 1) add('race', REP.win, 'Won the race'); else if (me.p <= 3) add('race', REP.podium, 'Finished on the podium (P' + me.p + ')'); else if (me.p <= 10) add('race', REP.points, 'Finished in the points (P' + me.p + ')');
       const by = me.p < lo ? lo - me.p : me.p > hi ? hi - me.p : 0;
-      add('race', sgn(by * REP.place, REP.placeCap), 'P' + me.p + ': ' + Math.abs(by) + (Math.abs(by) === 1 ? ' place ' : ' places ') + (by > 0 ? 'better' : 'worse') + ' than the car should manage here (' + want + ')');
+      add('race', Math.max(-REP.placeLoss, Math.min(REP.placeCap, by * REP.place)), 'P' + me.p + ': ' + Math.abs(by) + (Math.abs(by) === 1 ? ' place ' : ' places ') + (by > 0 ? 'better' : 'worse') + ' than the car should manage here (' + want + ')');
       kept = by >= 0;
     }
     // qualifying (a skipped session's grid slot is only an estimate: no change)

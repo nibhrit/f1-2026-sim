@@ -19,6 +19,7 @@ no change to `CarPhysics`: the AI still outputs only throttle / brake / steer.
 - `personality.js` - DATA: attributes, archetypes, who gets which, seeded random. Loaded before ai.js, which falls back to neutral without it.
 - `ai.js` - DECISIONS: reads the attributes; owns the state machine.
 - `main.js` - sets the race seed, calls `onLightsOut()`, lets tyre management shift a planned stop.
+- Start reactions are in `AI_START` (ai.js). They average ~0.04 s (BUILD 147), so the field gets off the line about as well as in the live game.
 
 ## Attributes (all 0..1, 0.5 = neutral)
 | Attribute | 0 | 1 | Used for |
