@@ -2320,7 +2320,7 @@ const PIT_LAYOUT = {
   netherlands: { side:  1, a: -320, b: 485, xb: 50, gar: [-285, -70] },   // in on the straight, out inside Tarzan (boxes before the line: the Hugenholtz loop runs close behind the paddock here)
   italy:       { side:  1, a: -480, b: 720 },            // in after Parabolica, out before the first chicane
   madrid:      { side:  1, a: -380, b: 420, xb: 60 },    // in after T22, out after T3
-  azerbaijan:  { side:  1, a: -400, b: 300, xb: 60 },    // in on the main straight, out after T1
+  azerbaijan:  { side: -1, a: -400, b: 300, xb: 60 },    // LEFT (FIA event notes): in on the main straight, out round the inside of T1
   singapore:   { side: -1, a: -390, b: 300, xb: 50 },    // LEFT: in before T18, out at T1
   usa:         { side: -1, a: -165, b: 650, xb: 50 },    // LEFT: in inside T20, out at T1 on the inside
   mexico:      { side:  1, a: -540, b: 200 },            // in at the final corner, out early on the straight
