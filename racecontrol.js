@@ -51,7 +51,10 @@ function rcFn(name) {
 }
 function rcRcMsg(text, kind) { const f = rcFn('stewardMsg'); if (f) f(text, kind || 'limits'); }
 function rcBanner(text, secs, col) { const f = rcFn('showBanner'); if (f) f(text, secs, col); }
-function rcRadio(text, id) { const f = rcFn('radio'); if (f) f(text); if (id) rcSay(id, text); }
+function rcRadio(text, id) {
+  const c = rcFn('call'); if (c && !(rcG.player && rcG.player.retired && id !== 'failure')) { c(id, text, String(text).replace(/—/g, ','), 1); return; }   // (2.2: text and voice as one call, engineer.js)
+  const f = rcFn('radio'); if (f) f(text); if (id) rcSay(id, text);
+}
 // the race engineer, out loud (AUDIO.say via the hook; silent in the harness)
 // (BUILD 116: by line id — main.js plays the recorded line, or speaks the text)
 function rcSay(id, text) { const f = rcG && rcG.__hooks && rcG.__hooks.say; if (f && rcG.player && !rcG.player.retired) f(id, String(text).replace(/—/g, ',')); }
@@ -415,6 +418,7 @@ function rcCheapStops(G, kind) {
     const ap = rcFn('armPit'); if (ap) ap(c);
   }
   const pl = G.player;
+  if (rcFn('call')) return;                       // (2.2: the engineer works out whether it pays, engineer.js)
   if (pl && !pl.finished && !pl.retired && !pl.pitState) {
     const owes = pitsOpen && !pl.pitted && !pl.usedWet;
     if ((owes && pl.phys.lap >= G.raceLaps * 0.25) || pl.phys.tyreLife < 0.5)

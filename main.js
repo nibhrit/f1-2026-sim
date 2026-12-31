@@ -799,6 +799,10 @@ function syncAssistButtons() {
   set('as-ghost', 'GHOST ' + (a.ghost ? 'ON' : 'OFF'), !!a.ghost);
   set('as-tips', 'COACH TIPS ' + (a.tips ? 'ON' : 'OFF'), !!a.tips);
 }
+// engineer: on (text and voice) -> text only -> off (race control's orders only). See engineer.js.
+// (the engineer itself is set up further down; this runs first when the page loads)
+function engineerState() { try { return ENG ? ENG.mode : AUDIO.radioOn ? 'on' : 'text'; } catch (e) { return AUDIO.radioOn ? 'on' : 'text'; } }
+function engineerCycle(to) { if (typeof ENGINEER === 'undefined') { AUDIO.setRadio(to ? to === 'on' : !AUDIO.radioOn); return; } engineerMode(to || ({ on: 'text', text: 'off', off: 'on' })[ENG.mode]); }
 (function initAssists() {
   G.assists = loadAssists();
   const click = (id, fn) => { const b = document.getElementById(id); if (b) b.addEventListener('click', () => { fn(); saveAssists(); syncAssistButtons(); }); };
@@ -819,7 +823,9 @@ function syncAssistButtons() {
     if (sd) { sd.textContent = 'SOUND ' + (AUDIO.muted ? 'OFF' : 'ON'); sd.classList.toggle('selected', !AUDIO.muted); }
     if (m2) m2.textContent = 'Music: ' + (AUDIO.musicOn ? 'On' : 'Off');
     const rd = document.getElementById('as-radio');
-    if (rd) { rd.textContent = 'ENGINEER ' + (AUDIO.radioOn ? 'ON' : 'OFF'); rd.classList.toggle('selected', AUDIO.radioOn); }
+    const em = engineerState();
+    if (rd) { rd.textContent = 'ENGINEER ' + ({ on: 'ON', text: 'TEXT ONLY', off: 'OFF' })[em]; rd.classList.toggle('selected', em !== 'off'); }
+    const rd2 = document.getElementById('btn-engineer2'); if (rd2) rd2.textContent = 'Engineer: ' + ({ on: 'On', text: 'Text Only', off: 'Off' })[em];
     const rv = document.getElementById('as-radio-vol');
     if (rv && AUDIO.radioVol) rv.textContent = 'RADIO VOL ' + AUDIO.radioVol.toUpperCase();
     const rv2 = document.getElementById('btn-radiovol2');
@@ -830,14 +836,14 @@ function syncAssistButtons() {
   onClick('as-music', () => AUDIO.setMusic(!AUDIO.musicOn));
   onClick('btn-music2', () => AUDIO.setMusic(!AUDIO.musicOn));
   onClick('as-sound', () => AUDIO.toggleMute());
-  onClick('as-radio', () => AUDIO.setRadio(!AUDIO.radioOn));
+  ['as-radio', 'btn-engineer2'].forEach(id => onClick(id, () => engineerCycle()));
   // radio volume: low / med / high — plays a line so you can hear the level
-  onClick('btn-radiovol2', () => { if (AUDIO.cycleRadioVol) AUDIO.cycleRadioVol(); if (!AUDIO.radioOn) AUDIO.setRadio(true); AUDIO.radioLine('test', 'Radio check. Loud and clear.'); });
-  onClick('as-radio-vol', () => { if (AUDIO.cycleRadioVol) AUDIO.cycleRadioVol(); if (!AUDIO.radioOn) AUDIO.setRadio(true); AUDIO.radioLine('test', 'Radio check. Loud and clear.'); });
+  onClick('btn-radiovol2', () => { if (AUDIO.cycleRadioVol) AUDIO.cycleRadioVol(); if (!AUDIO.radioOn) engineerCycle('on'); AUDIO.radioLine('test', 'Radio check. Loud and clear.'); });
+  onClick('as-radio-vol', () => { if (AUDIO.cycleRadioVol) AUDIO.cycleRadioVol(); if (!AUDIO.radioOn) engineerCycle('on'); AUDIO.radioLine('test', 'Radio check. Loud and clear.'); });
   // radio check: plays a line straight from the tap (which is also what lets
   // a phone speak at all) and says which voice is in use
   onClick('as-radio-test', () => {
-    if (!AUDIO.radioOn) AUDIO.setRadio(true);
+    if (!AUDIO.radioOn) engineerCycle('on');
     const ok = AUDIO.radioLine('test', 'Radio check. Loud and clear.');
     const vi = AUDIO.voiceInfo ? AUDIO.voiceInfo() : {};
     const b = document.getElementById('as-radio-test');
@@ -1369,6 +1375,7 @@ function updateWeather(dt) {
 
 // throttled radio-style engineer hints as the crossover approaches
 function weatherHints(dt) {
+  if (HAS_ENG) return;                       // (2.2: the engineer reads the forecast, engineer.js)
   if (G.mode !== 'race' || !G.raceStarted || !G.player || G.player.finished) return;
   const w = G.weather, wet = w.wetness;
   const slick = ((COMPOUNDS[G.player.phys.compound] || {}).wetOptimal || 0) === 0;
@@ -2290,7 +2297,7 @@ function showBanner(text, secs, color, big) {
 }
 const FEED_MAX = 2, FEED_REPEAT_MS = 6000;
 const feedSeen = new Map();
-function feedMsg(text, color, secs, kind) {
+function feedMsg(text, color, secs, kind, tag) {
   const box = $('stewards');
   if (!box) return;
   const now = performance.now();
@@ -2302,11 +2309,12 @@ function feedMsg(text, color, secs, kind) {
   if (color) el.style.borderLeftColor = color;
   if (color && kind !== 'limits' && kind !== 'coll') el.style.color = color;
   el.textContent = text;
+  if (tag) { const b = document.createElement('b'); b.className = 'rtag'; b.textContent = tag; el.insertBefore(b, el.firstChild); }
   box.appendChild(el);
   while (box.children.length > FEED_MAX) box.removeChild(box.firstChild);
   feedSeen.set(text, { t: now, el });
   if (feedSeen.size > 40) feedSeen.clear();
-  const ms = Math.max(2200, Math.min(4200, (secs || 2.5) * 1000));
+  const ms = Math.max(2200, Math.min(tag ? 7000 : 4200, (secs || 2.5) * 1000));
   setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 600); }, ms);
 }
 
@@ -4555,6 +4563,7 @@ function flTag(c) {
 // harder (ai.rivalTarget), you get the live points swing, radio calls for the
 // moments that matter, and a recap on the results screen.
 function setupRival() {
+  if (HAS_ENG) engineerReset();
   G.rivalCar = null; G._rv = null; G.radioQ = [];
   if (!G.seasonActive || G.mode !== 'race' || !G.player || !G.seasonData) return;
   const me = G.player, pts = G.seasonData.points || {}, myPts = pts[me.driver.id] || 0;
@@ -4635,9 +4644,9 @@ function updateBattleRadio(dt) {
   G._brT = (G._brT || 0) - dt;
   const say = (id, banner, line) => {
     if (G._brT > 0) return false;
+    if (HAS_ENG && /^b_(attack|defend)$/.test(id)) { const g = ENG.adv.said['g:fight']; if (g && G.simTime - g.t < 40) return false; ENG.adv.said['g:fight'] = { t: G.simTime, lap: mp.lap }; }   // (the engineer has just said much the same)
     G._brT = 25;
-    radio(banner);
-    if (AUDIO.radioLine) AUDIO.radioLine(id, line);
+    radioCall(id, banner, line);
     return true;
   };
   const rel = c => { const raw = c.phys.totalDist - mp.totalDist; return ((raw % L) + L + L / 2) % L - L / 2; };
@@ -4677,12 +4686,101 @@ function updateBattleRadio(dt) {
   } else if (G._brDef > 0) G._brDef = 0;
 }
 
+// ---------- race engineer (2.2: engineer.js) ----------
+// main.js gives it the facts twice a second and puts out what it says. Every
+// radio call in the game goes through its queue: one at a time, the most
+// important first. Test pages without engineer.js keep the old radio.
+const HAS_ENG = typeof ENGINEER !== 'undefined';
+const ENG = HAS_ENG ? { adv: new ENGINEER.Advisor(), radio: new ENGINEER.Radio(), t: 0, est: null, estKey: '', estT: 0, ev: null, rc: 'green', rcAt: 0, rcN: 0, voiceAt: -99, mode: 'on' } : null;
+const ENG_KEY = 'outlap_engineer';
+if (HAS_ENG) { let m = null; try { m = localStorage.getItem(ENG_KEY); } catch (e) {} ENG.mode = ['on', 'text', 'off'].includes(m) ? m : (AUDIO.radioOn ? 'on' : 'text'); if ((ENG.mode === 'on') !== AUDIO.radioOn) ENG.mode = AUDIO.radioOn ? 'on' : (ENG.mode === 'on' ? 'text' : ENG.mode); }
+if (HAS_ENG && window.__audioLabels) window.__audioLabels();   // (the ENGINEER button, now its setting has been read)
+function engineerMode(m) { ENG.mode = m; AUDIO.setRadio(m === 'on'); try { localStorage.setItem(ENG_KEY, m); } catch (e) {} if (window.__audioLabels) window.__audioLabels(); }
+function engineerReset() { ENG.adv.reset(); ENG.radio.reset(); ENG.t = 0; ENG.est = null; ENG.estKey = ''; ENG.ev = null; ENG.rc = 'green'; ENG.rcAt = 0; ENG.rcN = 0; ENG.voiceAt = -99; }
+// one call: text for the screen, a line to say, or both
+function radioCall(id, text, line, pri) {
+  if (!HAS_ENG) { if (text) radio(text); if (line && AUDIO.radioLine) AUDIO.radioLine(id, line); return; }
+  ENG.radio.offer({ id: id || undefined, text: text ? ownTag(text) : null, say: line || null, pri }, engineerNow());
+}
+function engineerNow() { return performance.now() / 1000; }
+function engineerPump() {
+  const now = engineerNow(), busy = now - ENG.voiceAt < 9 && !!(AUDIO.radioBusy && AUDIO.radioBusy());
+  const m = ENG.radio.next(now, busy); if (!m || !ENGINEER.allow(ENG.mode, m)) return;
+  if (m.text) feedMsg('\uD83D\uDCFB ' + m.text, null, 2.2 + m.text.length * 0.045, 'radio p' + m.pri, ENGINEER.PRI_LABEL[m.pri]);
+  if (m.say && ENG.mode === 'on') { ENG.voiceAt = now; if (AUDIO.radioLine) AUDIO.radioLine(m.id, m.say); }
+}
+function engineerStep(dt) {
+  if (!HAS_ENG) return;
+  ENG.t -= dt; if (ENG.t > 0) return; ENG.t = 0.5;
+  if (G.mode !== 'race' || !G.raceStarted || !G.player || ENG.mode === 'off') { ENG.ev = null; return; }
+  const s = engineerSnap(); ENG.ev = null;
+  for (const m of ENG.adv.tick(s)) { m.text = ownTag(m.text); ENG.radio.offer(m, engineerNow()); }
+}
+// what a stop costs and wins back, from the game's own tyre and pit model.
+// Worked out once a lap, and again when something changes (a safety car, new tyres)
+function engineerEst(c, order, rc) {
+  const p = c.phys, N = G.raceLaps, left = N - p.lap, lapT = aiLapGuess(c), key = [p.lap, rc, p.compound, tyreCategory(p.compound) === 0].join();
+  if (ENG.est && ENG.estKey === key && G.simTime - ENG.estT < 25) return ENG.est;
+  const lane = projPitLoss(lapT), box = 2.6 + (p.dmgWing > 0.15 ? 4.5 : 0) + (p.dmgFloor > 0.15 ? 3.5 : 0), must = boxMustChange(c);
+  const M = { comps: COMPOUNDS, floor: 0.90, scale: TYRE_WEAR_SCALE, lapKm: G.track.length / 1000, perGrip: PROJ.KT * lapT };
+  const E = { loss: lane + box, lossNow: lane * (rc === 'sc' ? 0.5 : rc === 'vsc' ? 0.65 : 1) + box, perGrip: M.perGrip, cold: 0.8, best: null, gain: 0, next: null, over: 0 };
+  // where a stop would drop you: everyone who'd come past while you're in the
+  // lane. Running in their traffic costs time too: 8 s plus 2 s a place, fitted
+  // to six pairs of test races, with and without the stop (docs/RACE_ENGINEER.md)
+  const here = order.indexOf(c) + 1; let pos = here;
+  for (const o of order) if (o !== c && !o.retired && o.phys.totalDist < p.totalDist) { const g = timingGap(o, c); if (g != null && g < E.lossNow && !o.pitState) pos++; }
+  E.rejoin = { pos }; E.traffic = pos > here ? Math.min(24, 8 + 2 * (pos - here)) : 0;
+  if (tyreCategory(p.compound) === 0 && left > 0) {
+    const g = {}; for (const n of ['soft', 'medium', 'hard']) if (!(must && n === p.compound)) g[n] = ENGINEER.stopGain(M, n, p.compound, p.tyreWearKm, left);
+    E.best = Object.keys(g).reduce((a, b) => (g[b] > g[a] ? b : a)); E.gain = g[E.best];
+    const pl = c.pitPlan && c.pitPlan[0]; E.over = pl && g[pl] != null ? E.gain - g[pl] : 0;
+    const st = planStops(p.lap, p.compound, p.tyreWearKm, N > 20 && !c.pitted && !c.usedWet, c._dryMask || 0, lapT, lane + box + Math.max(5, E.traffic));   // (two dry tyres only matter while the stop is still owed)
+    E.next = st.stops.length ? st.stops[0] : null;
+  } else if (left > 0) E.best = aiCompoundFor(left, null);
+  E.freshGrip = E.best ? COMPOUNDS[E.best].grip : 1;
+  ENG.est = E; ENG.estKey = key; ENG.estT = G.simTime;
+  return E;
+}
+function engineerSnap() {
+  const c = G.player, p = c.phys, L = G.track.length, N = G.raceLaps, w = G.weather, wet = w.wetness || 0;
+  const order = liveOrder().filter(o => !o.retired || o === c), i = order.indexOf(c), mate = G.cars.find(o => o !== c && o.driver.team === c.driver.team && !o.retired);
+  const md = (G.rc && G.rc.mode) || 'green', rc = md === 'sc' ? 'sc' : md === 'vsc' ? 'vsc' : md === 'green' ? 'green' : 'other';
+  if (rc !== ENG.rc) { ENG.rc = rc; ENG.rcAt = G.simTime; if (rc === 'sc' || rc === 'vsc') ENG.rcN++; }
+  const nStops = o => (o.pitted ? 1 : 0) + (o.pitted2 ? 1 : 0);
+  const near = (o, gap) => (o && !o.finished ? { id: o.driver.id, gap, pit: !!o.pitState || !!o.pitArmed && !!o.phys.pitBound, stops: nStops(o), grip: o.phys.tyreMul || 1, wetTyre: tyreCategory(o.phys.compound) > 0 } : null);
+  const A = order[i - 1], B = order[i + 1], cw = COMPOUNDS[p.compound], mul = p.tyreMul != null ? p.tyreMul : cw.grip, floorG = Math.max(0.01, cw.grip - 0.90);
+  // the weather, the way the AI's pit wall reads it: about a lap ahead, and still so a lap later
+  const have = tyreCategory(p.compound); let want = wantedCategory(have, projectedWetness(1.2));
+  if (want === 1 && have === 0 && wantedCategory(1, projectedWetness(3)) === 2) want = 2;
+  if (want !== have && wantedCategory(have, projectedWetness(2.5)) === have) want = have;
+  const when = f => { for (let k = 0; k <= 8; k += 0.5) if (f(idealCategory(projectedWetness(k)))) return k; return null; };
+  const moving = w.scenario === 'incoming' || w.scenario === 'drying', g = pitLaneGeom(G.track), toEntry = (((g.entryStart - p.lapDist) % L) + L) % L, E = engineerEst(c, order, rc);
+  const s = {
+    t: G.simTime, dt: 0.5, lap: Math.max(1, p.lap), laps: N, left: N - Math.max(1, p.lap), frac: p.lapDist / L, dist: p.totalDist / L, over: !!(c.finished || c.retired || p.dead), pit: !!c.pitState, armed: !!c.pitArmed || !!c.driveThrough,
+    pos: i + 1, grid: G.cars.indexOf(c) + 1, rc, rcN: ENG.rcN, rcT: G.simTime - ENG.rcAt, best: c.bestLap, stops: nStops(c), owes: N > 20 && !c.pitted && !c.usedWet && wet <= WET_INTER,
+    ahead: near(A, A ? timingGap(c, A) : null), behind: near(B, B ? timingGap(B, c) : null), mate: mate ? { id: mate.driver.id, pos: order.indexOf(mate) + 1 } : null, rival: G.rivalCar ? G.rivalCar.driver.id : null,
+    drs: !!p.drsOpen || G.playerDrsState >= 1, drsOn: p.lap >= 2 && wet < 0.3 && !(G.rc && G.rc.drsOffUntilLap > p.lap),
+    tyre: { comp: p.compound, grip: mul, life: p.tyreLife, gone: (cw.grip - mul) / floorG, temp: p.tyreTemp, puncture: p.puncture > 0, cliff: Math.max(0, (mul - (0.90 + (1 - ENGINEER.CFG.worn) * floorG)) / (cw.wearPerKm * TYRE_WEAR_SCALE * L / 1000)) },
+    wx: { wet, now: idealCategory(wet), have, want, rainIn: moving && have === 0 ? when(k => k >= 1) : null, dryIn: moving && have > 0 ? when(k => k === 0) : null, wetIn: moving && have === 1 ? when(k => k === 2) : null },
+    est: E, planned: c.pitPlan && c.pitPlan[0], decide: !c.pitState && p.lap >= 1 && toEntry > ENGINEER.CFG.decideTo && toEntry < L * ENGINEER.CFG.decideFrom, champ: null, ev: ENG.ev,
+  };
+  if (G.seasonActive && G.seasonData && s.left <= Math.max(3, N * 0.15)) {
+    const pts = G.seasonData.points || {}, now = {}, ids = G.cars.map(o => o.driver.id); ids.forEach(id => { now[id] = pts[id] || 0; }); order.forEach((o, k) => { if (!o.retired) now[o.driver.id] += SEASON_POINTS[k] || 0; });
+    const me = c.driver.id, rank = q => ids.filter(id => id !== me && (q[id] || 0) > (q[me] || 0)).length + 1, togo = TRACKS.length - (G.seasonData.round || 0) - 1;
+    const next = Math.max(...ids.filter(id => id !== me).map(id => now[id]));
+    if (Object.keys(pts).length) s.champ = { was: rank(pts), now: rank(now), title: !(G.seasonData.clinch && G.seasonData.clinch.driver) && now[me] - next > MAX_DRV_PTS * togo };
+  }
+  return s;
+}
+
 // radio: queued engineer calls, one at a time, never over another banner
 function radio(text) {
+  if (HAS_ENG) { ENG.radio.offer({ text: ownTag(text), pri: 4, ttl: 30 }, engineerNow()); return; }   // (title-rival news: worth waiting for)
   if (!G.radioQ) G.radioQ = [];
   if (G.radioQ.length < 4) G.radioQ.push(ownTag(text));
 }
 function pumpRadio() {
+  if (HAS_ENG) { engineerPump(); return; }
   if (!G.radioQ || !G.radioQ.length) return;
   const now = performance.now();
   if (G._radioFeedT && now - G._radioFeedT < 2500) return;     // one line at a time
@@ -5622,7 +5720,8 @@ function pitEvent(c) {
     const left = G.raceLaps - pl.phys.lap;
     const owes = G.raceLaps > 20 && !pl.pitted && !pl.usedWet;
     if (Math.abs(g) < Math.max(40, pl.phys.speed * 2.5) && left >= 4 && (owes || pl.phys.tyreLife < 0.6) && !/^(inter|wet)$/.test(c.phys.compound))
-      { radio(c.driver.id + (g > 0 ? ' ahead' : ' behind') + ' has pitted — box this lap to cover the undercut?');
+      { if (HAS_ENG) { ENG.ev = { pit: { id: c.driver.id, ahead: g > 0 } }; return; }      // (2.2: cover it or go long? engineer.js decides)
+        radio(c.driver.id + (g > 0 ? ' ahead' : ' behind') + ' has pitted — box this lap to cover the undercut?');
         if (AUDIO.radioLine) AUDIO.radioLine(g > 0 ? 'cover_ahead' : 'cover_behind', (g > 0 ? 'The car ahead' : 'The car behind') + ' has pitted. Box this lap to cover?'); }
   }
 }
@@ -5755,8 +5854,7 @@ function updatePitWarn() {
     const raw = c.phys.totalDist - mp.totalDist, gap = ((raw % L) + L + L / 2) % L - L / 2;
     if (gap > 0 && gap < 220 && c._boxWarnLap !== c.phys.lap) {
       c._boxWarnLap = c.phys.lap;
-      radio(c.driver.id + ' AHEAD IS BOXING');
-      if (AUDIO.radioLine) AUDIO.radioLine('car_boxing', 'Car ahead is boxing.');
+      radioCall('car_boxing', c.driver.id + ' AHEAD IS BOXING', 'Car ahead is boxing.');
       break;
     }
   }
@@ -5791,8 +5889,7 @@ function orderDriveThrough(car, reason) {
   if (car.driver.player) {
     car.dtDue = car.phys.lap + DT_LAPS - 1;     // the last lap on which you can come in
     showBanner('DRIVE-THROUGH — ' + reason.toUpperCase() + ' · SERVE WITHIN ' + DT_LAPS + ' LAPS (PIT)', 3.5, '#ff5c5c');
-    radio('Drive-through penalty. Serve it within ' + DT_LAPS + ' laps — box when you choose.');
-    if (AUDIO.radioLine) AUDIO.radioLine('dt', 'Drive-through penalty. Serve it within three laps. Box when you choose.');
+    radioCall('dt', 'Drive-through penalty. Serve it within ' + DT_LAPS + ' laps — box when you choose.', 'Drive-through penalty. Serve it within three laps. Box when you choose.');
   } else armPit(car);
 }
 // your outstanding drive-through: reminders, and the black flag if it's ignored
@@ -5805,7 +5902,7 @@ function dtWatch() {
     pl._dtLeft = left;
     if (left === 0) {
       showBanner('LAST LAP TO SERVE YOUR DRIVE-THROUGH — BOX THIS LAP', 3.5, '#ff5c5c');
-      if (AUDIO.radioLine) AUDIO.radioLine('dt_last', 'Last lap to serve the drive-through. Box this lap, box this lap.');
+      radioCall('dt_last', null, 'Last lap to serve the drive-through. Box this lap, box this lap.');
     }
   }
   if (left < 0) {
@@ -5873,7 +5970,7 @@ function updateOffTrackAdvantage(dt) {
         if (!c.driver.player) stewardMsg('RACE CONTROL: ' + c.driver.id + ' GAINED A PLACE ' + why.toUpperCase() + ' — MUST GIVE IT BACK TO ' + x.driver.id, 'limits');
         if (c.driver.player) {
           showBanner((why === 'off track' ? 'GAINED OFF TRACK' : 'OVERTOOK UNDER YELLOW') + ' — GIVE THE PLACE BACK TO ' + x.driver.id, 3, '#ff8a85');
-          if (AUDIO.radioLine) AUDIO.radioLine(why === 'off track' ? 'give_back_track' : 'give_back_yellow', why === 'off track' ? 'You gained that off the track. Give the place back.' : 'You passed under yellow. Give the place back.');
+          radioCall(why === 'off track' ? 'give_back_track' : 'give_back_yellow', null, why === 'off track' ? 'You gained that off the track. Give the place back.' : 'You passed under yellow. Give the place back.');
         }
         if (c.ai) c.ai.yieldTo = x.phys;
         if (x.ai) x.ai.passOk = c.phys;
@@ -7139,7 +7236,7 @@ function stepSim(dt) {
   if (started) dtWatch();
   updateBlueFlags(dt);
   updateBattleStakes(dt);
-  if (started) { updateBattleRadio(dt); updatePitWarn(); updateYellows(dt); updateOffTrackAdvantage(dt); updateDefendingRules(dt); }
+  if (started) { updateBattleRadio(dt); updatePitWarn(); engineerStep(dt); updateYellows(dt); updateOffTrackAdvantage(dt); updateDefendingRules(dt); }
   // qualifying clock: count down; drop the chequered flag at zero
   if (started && G.mode === 'qualify') {
     if (G.qualiTime > 0) {
@@ -7451,7 +7548,7 @@ setInterval(() => {
 window.__G = G; // debug handle
 G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
-G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => AUDIO.radioLine && AUDIO.radioLine(id, t) };
+G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => radioCall(id, null, t), call: HAS_ENG ? radioCall : null };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 148' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 149' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
 })();

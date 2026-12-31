@@ -51,6 +51,9 @@ and sets up switchbacks. FIA-style penalties apply to everyone: escalating track
 limits (3 warnings → 5s → 10s → drive-through), collision fault, and
 disqualification for skipping the mandatory pit stop.
 
+**Race Engineer** — tyre, weather, pit-stop and rival calls based on the race as it is,
+most important first, one at a time. On, text only, or off. See `docs/RACE_ENGINEER.md`.
+
 **Driver Career** — race under your own name over many seasons. Reputation is judged
 against what your car should do, teams set objectives, and better teams make offers.
 Runs on the same championship as Season mode, in its own save. See `docs/CAREER_MODE.md`.

@@ -227,6 +227,10 @@
   .steward-msg.coll { border-left-color:#c0392b; color:#ffd7cf; }
   .steward-msg.limits { border-left-color:#e8b64c; color:#ffe9c0; }
   .steward-msg.radio { border-left-color:#7fd1ff; text-transform:none; font-style:italic; }
+  /* 2.2: the engineer. The label says how much it matters */
+  .steward-msg.radio { white-space:normal; text-align:left; line-height:1.35; letter-spacing:.3px; font-size:12.5px; max-width:min(520px, 70vw); }
+  .steward-msg .rtag { font-style:normal; font-size:9.5px; letter-spacing:1px; padding:1px 6px; border-radius:3px; margin-right:8px; background:#2b4a63; color:#dff3ff; vertical-align:1px; }
+  .steward-msg.p1 { border-left-color:#ff5c5c; } .p1 .rtag { background:#a31515; } .steward-msg.p2 { border-left-color:#ffd12e; } .p2 .rtag { background:#ffd12e; color:#14161c; } .steward-msg.p3 { border-left-color:#6fa0ff; } .p3 .rtag { background:#2f5ca8; }
   .steward-msg.me { background:rgba(40,12,12,.88); font-size:12.5px; }
 
   #timing { left:24px; top:24px; padding:12px 18px; min-width:230px; }
@@ -803,7 +807,7 @@
         <button class="btn small" id="as-gfx" title="AUTO adapts to your device · SHARP = best looks · SMOOTH = best frame rate">GRAPHICS AUTO</button>
         <button class="btn small" id="as-music">MUSIC ON</button>
         <button class="btn small" id="as-sound">SOUND ON</button>
-        <button class="btn small selected" id="as-radio">ENGINEER ON</button>
+        <button class="btn small selected" id="as-radio" title="ON = text and voice · TEXT ONLY = no voice · OFF = only race control's orders">ENGINEER ON</button>
         <button class="btn small" id="as-radio-vol" title="Engineer radio volume">RADIO VOL MED</button>
         <button class="btn small" id="as-radio-test">TEST RADIO</button>
         <button class="btn small touch-only" id="as-controls" onclick="window.OUTLAP_OPEN_CONTROLS&&OUTLAP_OPEN_CONTROLS()">CONTROLS</button>
@@ -982,6 +986,7 @@
     <button class="btn hidden" id="btn-recover">Back to the Pits — Repair</button>
     <button class="btn" id="btn-restart2">Restart Session</button>
     <button class="btn" id="btn-music2">Music: On</button>
+    <button class="btn" id="btn-engineer2">Engineer: On</button>
     <button class="btn" id="btn-radiovol2">Radio Volume: Med</button>
     <div id="pause-ai">
       <div class="stp-k" style="display:flex;justify-content:space-between;"><span>AI LEVEL</span><span id="pause-diff-label" style="color:#cdd8f0;"></span></div>
@@ -1124,7 +1129,7 @@
   <div class="light"></div><div class="light"></div><div class="light"></div><div class="light"></div><div class="light"></div>
 </div>
 
-<script src="beta.js?v=148"></script>
+<script src="beta.js?v=149"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <!-- post-processing pipeline (r128 examples, attach to THREE.*) -->
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
@@ -1139,29 +1144,30 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/SSAOPass.js"></script>
-<script src="tiltmath.js?v=148"></script>
-<script src="gamepad.js?v=148"></script>
-<script src="touch.js?v=148"></script>
-<script src="trackdata.js?v=148"></script>
-<script src="tracks.js?v=148"></script>
-<script src="audio.js?v=148"></script>
-<script src="carmodel.js?v=148"></script>
-<script src="elevations.js?v=148"></script>
-<script src="trackbuilder.js?v=148"></script>
-<script src="pitlane.js?v=148"></script>
-<script src="scenery.js?v=148"></script>
-<script src="racelines.js?v=148"></script>
-<script src="racingline.js?v=148"></script>
-<script src="physics.js?v=148"></script>
-<script src="personality.js?v=148"></script>
-<script src="ai.js?v=148"></script>
-<script src="rules.js?v=148"></script>
-<script src="racecontrol.js?v=148"></script>
-<script src="globe.js?v=148"></script>
-<script src="coach.js?v=148"></script>
-<script src="coachui.js?v=148"></script>
-<script src="career.js?v=148"></script>
-<script src="careerui.js?v=148"></script>
-<script src="main.js?v=148"></script>
+<script src="tiltmath.js?v=149"></script>
+<script src="gamepad.js?v=149"></script>
+<script src="touch.js?v=149"></script>
+<script src="trackdata.js?v=149"></script>
+<script src="tracks.js?v=149"></script>
+<script src="audio.js?v=149"></script>
+<script src="carmodel.js?v=149"></script>
+<script src="elevations.js?v=149"></script>
+<script src="trackbuilder.js?v=149"></script>
+<script src="pitlane.js?v=149"></script>
+<script src="scenery.js?v=149"></script>
+<script src="racelines.js?v=149"></script>
+<script src="racingline.js?v=149"></script>
+<script src="physics.js?v=149"></script>
+<script src="personality.js?v=149"></script>
+<script src="ai.js?v=149"></script>
+<script src="rules.js?v=149"></script>
+<script src="racecontrol.js?v=149"></script>
+<script src="globe.js?v=149"></script>
+<script src="coach.js?v=149"></script>
+<script src="coachui.js?v=149"></script>
+<script src="career.js?v=149"></script>
+<script src="careerui.js?v=149"></script>
+<script src="engineer.js?v=149"></script>
+<script src="main.js?v=149"></script>
 </body>
 </html>

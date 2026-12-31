@@ -568,7 +568,9 @@ const AUDIO = (() => {
   }
   function setRadio(on) { radioOn = !!on; if (!radioOn) shutUp(); savePrefs(); return radioOn; }
   function cycleRadioVol() { radioVol = ({ low: 'med', med: 'high', high: 'low' })[radioVol] || 'med'; savePrefs(); return radioVol; }
+  // someone's still talking (recorded or device voice)
+  function radioBusy() { const sy = synth(); return !!((ctx && radioUntil > ctx.currentTime) || (sy && sayOk && (sy.speaking || sy.pending))); }
   function voiceInfo() { return { clips: Object.keys(voiceLines).length, speech: !!synth(), speechOk: sayOk }; }
 
-  return { say, shutUp, primeSay, radioLine, setRadio, cycleRadioVol, get radioVol(){return radioVol;}, get radioOn(){return radioOn;}, voiceInfo, init, update, beep, crash, whoosh, toggleMute, setMusic, get musicOn(){return musicOn;}, musicStart, musicDuck, background, get muted(){return muted;} };
+  return { say, shutUp, primeSay, radioLine, radioBusy, setRadio, cycleRadioVol, get radioVol(){return radioVol;}, get radioOn(){return radioOn;}, voiceInfo, init, update, beep, crash, whoosh, toggleMute, setMusic, get musicOn(){return musicOn;}, musicStart, musicDuck, background, get muted(){return muted;} };
 })();

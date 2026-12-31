@@ -69,6 +69,45 @@ champion_team|And that's the constructors' title for the team. Champions!
 title_rival|That's the title gone to your rival, I'm afraid. Let's finish the job well.
 can_clinch|You can win the title this weekend. Keep it clean.
 title_decider|Final race, title decider. Everything on the line.
+e_box|Box this lap. Box, box.
+e_box|Box, box. Fresh tyres are ready.
+e_box_close|We could box this lap. It is close, your call.
+e_inter|Box this lap for inters. Box, box.
+e_inter|Inters are the tyre now. Box, box.
+e_wet|Box this lap for full wets. Box, box.
+e_slick|Track is dry enough. Box for slicks.
+e_owe|You still have to make your stop. Box this lap.
+e_puncture|Puncture. Box this lap, bring it home carefully.
+e_stay_sc|Stay out. A stop does not pay here.
+e_stay_worn|Stay out. The tyres are going, but a stop costs too much. Look after them.
+e_extend|Tyres look good. Extend the stint.
+e_extend_rain|Rain is coming. Try to extend this stint, so we only stop once.
+e_window|Pit window is opening.
+e_change|We are looking at a different tyre for the stop.
+e_undercut|Undercut is on. Box this lap?
+e_overcut|He has boxed. Stay out and push, we can overcut him.
+e_deg1|Tyres are starting to drop off.
+e_deg2|Tyres are nearly gone.
+e_hot|Tyres are overheating. Ease off in the fast corners.
+e_cold|Tyres are cold. Build them up before you push.
+e_rain|Rain is on the way. Be ready to change tyres.
+e_drying|Track is drying. Slicks are coming soon.
+e_heavier|Rain is getting heavier. Full wets may be next.
+e_pass|Good move.
+e_pass|Nice pass. Keep going.
+e_pass|That is the place. Well done.
+e_chase|Car behind is closing on you.
+e_attack|You are quicker than him. Attack.
+e_attack|He is there for the taking. Go for it.
+e_defend|Car right behind. Defend the inside.
+e_mate|That is your teammate. Race him clean.
+e_lap1|That is lap one done. Settle in.
+e_out|Out of the pits. Tyres are cold, bring them in.
+e_champ_up|This result helps us in the championship. Bring it home.
+e_champ_dn|We need more points for the championship. Push.
+e_title|As it stands, you win the championship. Stay calm, bring it home.
+e_best|Good lap. That is your best so far.
+e_last|Last lap. Bring it home.
 EOF
 )
 
@@ -98,7 +137,7 @@ printf '%s\n' "$JSON" > "$OUT/manifest.json"
 rm -rf "$TMP"
 
 if command -v git >/dev/null 2>&1 && [ -d .git ]; then
-  git add "$OUT" >/dev/null 2>&1 && git commit -q -m "Engineer radio: recorded voice lines ($VOICE)" >/dev/null 2>&1 && echo "Committed. Now push:  git push origin main"
+  git add "$OUT" >/dev/null 2>&1 && git commit -q -m "Engineer radio: recorded voice lines ($VOICE)" >/dev/null 2>&1 && echo "Committed. Now push this branch the way you usually do."
 fi
 echo ""
 echo "Done — $(ls "$OUT"/*.m4a | wc -l | tr -d ' ') radio lines in $OUT/. You can close this window."
