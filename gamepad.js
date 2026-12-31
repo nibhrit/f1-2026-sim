@@ -161,7 +161,8 @@
     // the screen's main button if it has one, else the top-left one
     const pri = c.find(el => el.classList.contains('accent') && el.classList.contains('btn'));
     if (pri) return pri;
-    return c.slice().sort((a, b) => { const A = centre(a), B2 = centre(b); return (A.y - B2.y) || (A.x - B2.x); })[0];
+    const go = c.filter(el => !el.classList.contains('back-link'));          // (not the way out, if there's anything else)
+    return (go.length ? go : c).slice().sort((a, b) => { const A = centre(a), B2 = centre(b); return (A.y - B2.y) || (A.x - B2.x); })[0];
   }
   function move(dir) {
     // Driving Analysis is a page to read: up / down scroll it first
@@ -203,6 +204,9 @@
     }
     if (best) setFocus(best);
   }
+  // the keyboard's arrows in the menus: the same moves, from wherever Tab left you
+  PAD.nav = dir => { const a = document.activeElement; if (a && a !== PAD.focusEl && a.matches && a.matches(NAV_SEL)) { clearFocus(); PAD.focusEl = a; } move(dir); };
+  window.addEventListener('pointerdown', () => { if (PAD.focusEl) clearFocus(); }, true);
   function activate() {
     const el = PAD.focusEl;
     if (!el || !visible(el)) { const c = candidates(); if (c.length) setFocus(firstFocus(c)); return; }

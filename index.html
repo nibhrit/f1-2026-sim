@@ -25,18 +25,12 @@
   .screen { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
     background:radial-gradient(ellipse at 50% 30%, #10182e 0%, #05060a 70%); z-index:20; }
   .hidden { display:none !important; }
-  .title { font-size:76px; font-weight:900; letter-spacing:4px; font-style:italic;
-    background:linear-gradient(90deg,#3671c6,#ffd12e,#e10600); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; }
-  .tagline { font-size:13px; font-weight:800; letter-spacing:9px; color:#e8b64c; margin-top:2px; }
   .subtitle { font-size:16px; letter-spacing:6px; color:#8fa3c8; margin-top:6px; text-transform:uppercase; }
   .menu-box { margin-top:44px; display:flex; flex-direction:column; gap:14px; width:340px; }
   .btn { padding:15px 22px; font-size:18px; font-weight:700; letter-spacing:2px; text-transform:uppercase; color:#fff;
     background:linear-gradient(90deg,#121c34,#1b2a4d); border:1px solid #2c4270; border-radius:6px; cursor:pointer; transition:all .15s; text-align:left; }
   .btn:hover { background:linear-gradient(90deg,#1e3054,#2c4a85); border-color:#4d7dd6; transform:translateX(6px); }
   .btn.small { padding:10px 16px; font-size:14px; }
-  #assist-row .btn.small { padding:7px 10px; font-size:11.5px; letter-spacing:1px; }
-  #screen-main .menu-box { margin-top:26px; gap:10px; }
-  #screen-main .menu-box > .btn { padding:12px 22px; }
   .btn.accent { border-color:#e10600; }
   .btn.accent:hover { background:linear-gradient(90deg,#4d1010,#8a1616); border-color:#ff4d4d; }
   .btn.selected { background:linear-gradient(90deg,#1a3a6b,#2f5ca8); border-color:#6fa0ff; }
@@ -47,13 +41,6 @@
 
 
   /* team & driver select */
-  #menu-driver { display:flex; align-items:center; gap:10px; padding:10px 14px; border:1px solid #2c4270; border-left-width:6px; border-radius:6px;
-    background:linear-gradient(90deg,#0f1830,#162444); cursor:pointer; transition:all .15s; }
-  #menu-driver:hover { transform:translateX(6px); background:linear-gradient(90deg,#16233f,#20345c); }
-  #menu-driver .md-sw { width:10px; height:26px; border-radius:2px; }
-  #menu-driver .md-name { font-weight:900; font-size:16px; letter-spacing:1px; }
-  #menu-driver .md-team { font-size:11px; color:#8fa3c8; letter-spacing:1px; flex:1; }
-  #menu-driver .md-change { font-size:10px; color:#ffd12e; letter-spacing:2px; font-weight:800; }
   #team-wrap { display:flex; gap:22px; align-items:flex-start; }
   #team-grid { display:grid; grid-template-columns:repeat(2, 210px); gap:8px; max-height:calc(var(--vh) * 66); overflow-y:auto; padding:4px; }
   .team-card { position:relative; display:flex; flex-direction:column; justify-content:flex-end; height:62px; padding:8px 12px; border-radius:8px;
@@ -334,11 +321,6 @@
   #screen-pause > :first-child { margin-top:auto; }
   #screen-pause > :last-child { margin-bottom:auto; }
   #ai-chip { font-size:10px; font-weight:800; letter-spacing:1px; color:#8fa3c8; margin-top:4px; }
-  /* main menu: Season + Past Seasons side by side (BUILD 132) */
-  .menu-pair { display:flex; gap:8px; }
-  .menu-pair .btn { flex:1; padding:12px 16px; }
-  .menu-pair .btn + .btn { flex:0 0 auto; font-size:13px; letter-spacing:1px; color:#cdd8f0; }
-  body.short .menu-pair .btn { padding:7px 12px; }
   /* past seasons (BUILD 132) */
   #screen-seasons { justify-content:flex-start; overflow-y:auto; padding:18px 0 14px; }
   #screen-seasons > :first-child { margin-top:auto; }
@@ -384,48 +366,13 @@
   .co-note { font-size:13px; color:#8fa3c8; margin:6px 0; } .co-warn { color:#ffe39a; margin-top:10px; } .co-empty { padding:18px 4px; color:#b8c5e2; } .co-empty b { color:#fff; font-size:16px; }
   #coach-line { position:absolute; right:calc(100% + 8px); top:0; width:max-content; max-width:230px; padding:7px 12px 8px; border-radius:4px; background:linear-gradient(180deg, rgba(16,19,30,.86), rgba(8,10,18,.82)); font-size:13px; line-height:1.35; color:#dfe8ff; opacity:0; transition:opacity .25s; } #coach-line.on { opacity:1; } #coach-line b { color:#ffd12e; }
   @media (max-width:820px) { .co-main { flex-direction:column; gap:0; } .co-side { flex:none; width:100%; max-width:360px; margin:0 auto; } .co-row.co-top { gap:14px; } .co-big b { font-size:20px; } .co-trace, .co-hist { min-width:640px; } #co-body { overflow-x:auto; padding:12px 14px; } }
-  /* 2.2: driver career */
-  #btn-career small { display:block; font-size:12px; font-weight:600; letter-spacing:0; text-transform:none; color:#cdd8f0; margin-top:1px; }
-  .menu-pair .btn { padding:12px 11px; min-width:0; font-size:15px; letter-spacing:.5px; text-align:center; } .menu-pair .btn + .btn { padding:12px 11px; font-size:12px; letter-spacing:.5px; white-space:nowrap; }
   .ps-car { background:#5b1512; color:#ffd0cc; }
-  #screen-career { justify-content:flex-start; overflow-y:auto; padding:22px 0 26px; } #screen-career > * { flex:none; } #screen-career .screen-sub { margin-bottom:14px; } #screen-career .screen-sub:empty { margin:0; } #career-body > h3:first-child { margin-top:4px; }
-  #career-body { width:min(1040px, 94vw); font-size:14px; line-height:1.45; color:#dfe8ff; }
-  #career-body h3 { font-size:15px; margin:18px 0 7px; } #career-body p { margin:3px 0; } #career-body small { font-size:12px; color:#8fa3c8; } #career-body ul { margin:4px 0 0; padding-left:18px; }
-  .cr-dim { color:#8fa3c8; font-size:13px; } .cr-up, #career-body small.cr-up { color:#5fe39a; } .cr-dn, #career-body small.cr-dn { color:#ff8a85; }
-  .cr-sw { display:inline-block; width:5px; height:14px; border-radius:2px; margin-right:7px; vertical-align:-2px; flex:none; }
-  .cr-msg { background:#13294a; border-radius:8px; padding:10px 14px; margin-bottom:10px; } .cr-msg.bad { background:#451a1e; color:#ffd7d4; } .cr-ask { display:flex; align-items:center; gap:10px; flex-wrap:wrap; background:#3d3010; } .cr-ask span { flex:1 1 260px; }
-  .cr-top { display:flex; gap:26px; align-items:center; flex-wrap:wrap; background:#0c1426; border-radius:10px; padding:14px 20px; }
-  .cr-id { display:flex; align-items:center; gap:14px; flex:1 1 220px; } .cr-no { font-size:30px; font-style:italic; font-weight:900; border-left:5px solid; padding-left:11px; line-height:1.1; } .cr-id strong { font-size:22px; letter-spacing:1px; display:block; line-height:1.15; } .cr-id span { color:#b8c5e2; }
-  .cr-stat span, .cr-stat small { display:block; } .cr-stat span { font-size:12px; color:#8fa3c8; } .cr-stat b { font-size:24px; line-height:1.25; font-variant-numeric:tabular-nums; } .cr-stat em { font-size:13px; font-style:normal; font-weight:400; color:#8fa3c8; }
-  .cr-rep { flex:0 1 210px; } .cr-bar { height:6px; background:#1a2745; border-radius:3px; overflow:hidden; margin:3px 0 4px; } .cr-bar i { display:block; height:100%; background:#ffd12e; }
-  .cr-next { display:flex; align-items:center; gap:20px; justify-content:space-between; flex-wrap:wrap; background:linear-gradient(90deg,#1b1a2c,#3a1216); border-radius:10px; padding:16px 20px; margin-top:10px; } .cr-next span, .cr-next small { display:block; } .cr-next span { font-size:13px; color:#d9b9b7; } .cr-next b { font-size:25px; line-height:1.25; } #career-body .cr-next small { color:#d9b9b7; }
-  .btn.cr-go { background:#e10600; border-color:#e10600; text-align:center; letter-spacing:.5px; text-transform:none; font-size:19px; padding:12px 28px; min-width:240px; } .btn.cr-go:hover { background:#ff2a20; border-color:#ff2a20; } #career-body .cr-go small { color:#ffe1df; font-weight:600; font-size:12px; }
-  .cr-cols { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:0 26px; }
-  .cr-list { background:#0c1426; border-radius:10px; padding:4px 14px; } .cr-row { display:flex; align-items:center; gap:10px; padding:7px 0; } .cr-row + .cr-row, .cr-why + .cr-row { border-top:1px solid #16223e; } .cr-grow { flex:1; min-width:0; } .cr-row > small { text-align:right; } .cr-row b { font-variant-numeric:tabular-nums; } .cr-click { cursor:pointer; } .cr-pos { width:38px; font-weight:800; }
-  .cr-tick { width:11px; height:11px; border-radius:50%; border:2px solid #4a5d88; flex:none; } .cr-tick.on { background:#5fe39a; border-color:#5fe39a; } .cr-tick.half { border-color:#5fe39a; }
-  .cr-tag { font-size:10px; font-style:normal; font-weight:700; letter-spacing:.5px; color:#cdd8f0; border:1px solid #3b4f7c; border-radius:4px; padding:1px 5px; }
-  .cr-why { padding:0 0 8px 48px; font-size:13px; } .cr-why p { display:flex; justify-content:space-between; gap:14px; color:#b8c5e2; } .cr-card.cr-why { padding:10px 16px; font-size:14px; }
-  .cr-card { background:#0c1426; border-radius:10px; padding:12px 16px; margin-bottom:9px; } .cr-card .row-opts { margin-top:8px; flex-wrap:wrap; }
-  .cr-tot { display:grid; grid-template-columns:repeat(3, 1fr); gap:10px 14px; background:#0c1426; border-radius:10px; padding:12px 16px; } .cr-tot b { font-size:20px; display:block; line-height:1.2; } .cr-tot span { font-size:12px; color:#8fa3c8; }
-  .cr-foot { display:flex; gap:8px; flex-wrap:wrap; margin-top:20px; } #career-body .btn.small { font-size:13px; letter-spacing:.5px; text-transform:none; padding:8px 14px; } #career-body .btn:hover { transform:none; }
-  #career-body .btn.small.accent { background:#e10600; border-color:#e10600; } #career-body .btn.small.accent:hover { background:#ff2a20; }
-  .cr-hero { background:#0c1426; border-radius:10px; padding:20px 24px; max-width:640px; margin:0 auto; } .cr-hero p { font-size:16px; }
-  .cr-form { display:grid; grid-template-columns:2fr 1fr 1fr 1.4fr; gap:12px; } .cr-f { font-size:13px; color:#b8c5e2; } .cr-f input { display:block; width:100%; box-sizing:border-box; margin-top:4px; padding:9px 11px; font-size:16px; background:#0a1222; color:#fff; border:1px solid #2c4270; border-radius:6px; user-select:text; -webkit-user-select:text; } .cr-f.bad input { border-color:#ff8a85; } #career-body .cr-f small { color:#ff8a85; min-height:17px; display:block; }
-  .cr-teams { display:grid; grid-template-columns:repeat(auto-fill, minmax(215px, 1fr)); gap:8px; margin:8px 0 10px; } .cr-team { text-align:left; background:#0c1426; color:#fff; border:1px solid #24365c; border-radius:8px; padding:9px 12px; cursor:pointer; font-family:inherit; font-size:14px; } .cr-team small { display:block; } .cr-team:hover { border-color:#4d7dd6; } .cr-team.sel { background:#1a3a6b; border-color:#6fa0ff; }
-  .cr-goals { flex-wrap:wrap; } .cr-set label { display:block; } .cr-set label span { float:right; color:#cdd8f0; } .cr-set input { width:100%; }
-  #results-career { width:min(460px, 92vw); font-size:14px; margin-bottom:8px; } #results-career .cr-res { background:#0c1426; border:1px solid #24365c; border-radius:10px; padding:6px 20px; max-height:calc(var(--vh) * 22); overflow-y:auto; } #results-career .cr-why { padding:0 0 6px; } #results-career p { margin:3px 0; }
-  #screen-results.with-career #results-table { max-height:calc(var(--vh) * 34); }
-  #career-body button:focus-visible, .cr-row.cr-click:focus-visible { outline:2px solid #6fa0ff; outline-offset:2px; }
-  @media (max-width:760px) { .cr-cols { grid-template-columns:minmax(0,1fr); } .cr-form { grid-template-columns:1fr 1fr; } .cr-top { gap:14px 22px; padding:12px 14px; } .cr-next { padding:14px; } .btn.cr-go { width:100%; } .cr-why { padding-left:0; } }
   /* BUILD 132: the main menu scrolls. It was pinned to the window and centred,
      so on a shorter screen its top and bottom were cut off and the build line
      sat on top of the driving aids. Auto margins keep it centred when it fits;
      when it doesn't, it starts at the top and scrolls, build line last. */
   #screen-main { justify-content:flex-start; overflow-y:auto; overflow-x:hidden; -webkit-overflow-scrolling:touch;
     overscroll-behavior:contain; touch-action:pan-y; padding-top:18px; }
-  #screen-main > * { flex-shrink:0; }
-  #screen-main > :first-child { margin-top:auto; }
-  #screen-main #loading-note { position:static; transform:none; margin:22px 0 auto; padding-bottom:16px; text-align:center; }
   #loading-note { position:absolute; bottom:14px; left:50%; transform:translateX(-50%); color:#54648a; font-size:12px; letter-spacing:1px; z-index:20; }
   /* championship rivalry: live points swing */
   #title-battle { position:absolute; top:18px; left:50%; transform:translateX(-50%); z-index:12; pointer-events:none;
@@ -592,38 +539,6 @@
   body.studio-garage #garage-canvas { cursor:grab; }
   body.studio-garage #garage-canvas:active { cursor:grabbing; }
   /* BUILD 136: home over the studio — see-through screen, glass menu panel */
-  body.studio #screen-main { background:radial-gradient(ellipse at 30% 45%, rgba(5,6,10,0.35) 0%, rgba(5,6,10,0.78) 75%); }
-  body.studio #screen-main .menu-box { background:rgba(8,12,24,0.55); border:1px solid rgba(120,150,210,0.18); border-radius:14px;
-    padding:16px 18px; backdrop-filter:blur(12px) saturate(1.2); -webkit-backdrop-filter:blur(12px) saturate(1.2); box-shadow:0 10px 40px rgba(0,0,0,0.45); }
-  @media (min-width: 1100px) {
-    body.studio:not(.short) #screen-main { align-items:flex-start; padding-left:7vw; }
-    body.studio:not(.short) #screen-main #loading-note { align-self:flex-start; }
-  }
-  #gr-top { position:absolute; left:28px; top:20px; pointer-events:none; text-align:left; }
-  #gr-title { font-size:34px; font-weight:900; font-style:italic; letter-spacing:4px; line-height:1;
-    background:linear-gradient(90deg,#3671c6,#ffd12e,#e10600); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; }
-  #gr-car { display:flex; align-items:center; gap:8px; margin-top:8px; font-size:16px; font-weight:800; letter-spacing:2px; color:#eef3ff; }
-  #gr-sw { width:5px; height:18px; border-radius:2px; display:inline-block; }
-  #gr-driver { margin-top:4px; font-size:13px; letter-spacing:1.5px; color:#9fb0d0; }
-  #gr-driver b { color:#ffd12e; font-weight:800; }
-  #gr-teams { position:absolute; right:28px; top:22px; display:flex; align-items:center; gap:10px; }
-  #gr-teams .btn { padding:6px 14px; font-size:20px; line-height:1; }
-  #gr-tname { min-width:150px; text-align:center; font-size:12px; letter-spacing:2px; color:#cdd8f0; font-weight:700; }
-  #gr-bar { position:absolute; left:50%; bottom:20px; transform:translateX(-50%); display:flex; flex-direction:column; gap:8px; align-items:center;
-    background:rgba(8,12,24,.78); border:1px solid rgba(80,110,170,.3); padding:10px 14px; border-radius:10px; max-width:94vw; }
-  .gr-group { display:flex; gap:6px; align-items:center; flex-wrap:wrap; justify-content:center; }
-  .gr-group .btn.small { padding:7px 12px; font-size:12px; letter-spacing:1px; }
-  .gr-group .btn.small.selected { background:#2b5bb8; border-color:#6fa0ff; }
-  .gr-k { font-size:10px; letter-spacing:2px; color:#7d8db0; margin-right:4px; font-weight:700; }
-  #gr-hint { position:absolute; left:50%; top:22px; transform:translateX(-50%); font-size:11px; letter-spacing:1px; color:#7d8db0; pointer-events:none; white-space:nowrap; }
-  #gr-back { position:absolute; left:28px; bottom:22px; margin:0; }
-  body.short #gr-title { font-size:24px; }
-  body.short #gr-bar { bottom:8px; padding:6px 10px; gap:5px; }
-  body.short .gr-group .btn.small { padding:5px 9px; font-size:11px; }
-  body.short #gr-hint { display:none; }
-  body.short #gr-back { bottom:auto; top:70px; left:20px; }
-  body.touch #gr-hint { display:none; }
-  @media (max-width: 980px) { #gr-hint { display:none; } }
 
   /* ================= BUILD 136: race intro ================= */
   #race-intro { position:absolute; inset:0; z-index:16; pointer-events:none; font-family:'Titillium Web','Arial Narrow','Segoe UI',Arial,sans-serif; }
@@ -694,21 +609,6 @@
   body.short .btn { padding:9px 16px; font-size:14px; }
   body.short .btn.small { padding:7px 12px; font-size:12px; }
   body.short .back-link { margin-top:12px; padding:8px 16px; }
-  body.short #screen-main { justify-content:flex-start; }
-  body.short #screen-main .menu-box { margin-top:12px; display:grid; grid-template-columns:290px 330px; grid-template-rows:repeat(6, auto); gap:6px 22px; align-items:start; width:auto; }
-  body.short #screen-main .menu-box > .btn { padding:7px 16px; }
-  body.short #screen-main .menu-box > * { grid-column:1; margin-top:0 !important; align-self:start; }
-  body.short #screen-main .menu-box > :nth-child(1) { grid-row:1; }
-  body.short #screen-main .menu-box > :nth-child(2) { grid-row:2; }
-  body.short #screen-main .menu-box > :nth-child(3) { grid-row:3; }
-  body.short #screen-main .menu-box > :nth-child(4) { grid-row:4; }
-  body.short #screen-main .menu-box > :nth-child(5) { grid-row:5; }
-  body.short #screen-main .menu-box > :nth-child(6) { grid-row:6; }
-  body.short #screen-main .menu-box > :nth-child(7) { grid-column:2; grid-row:1 / 3; }
-  body.short #screen-main .menu-box > :nth-child(8) { grid-column:2; grid-row:3 / 5; }
-  body.short #screen-main .menu-box > :nth-child(9) { grid-column:2; grid-row:5 / 7; }
-  body.short #menu-driver { padding:6px 12px; }
-  body.short #menu-driver .md-team { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   body.short .menu-box { margin-top:14px; gap:8px; }
   body.short #loading-note { position:static; transform:none; margin-top:8px; }
   body.short #track-grid { grid-template-columns:repeat(auto-fill, 124px); width:100%; max-width:820px; max-height:none; overflow:visible; justify-content:center; }
@@ -751,258 +651,297 @@
   body.short #pit-ui .pu-box { padding:8px 18px; }
   body.short #pit-stationary { font-size:30px; }
 </style>
+<link rel="stylesheet" href="ui.css?v=150">
 </head>
 <body>
-<canvas id="game-canvas"></canvas>
+<canvas id="game-canvas" role="img" aria-label="The race, in 3D"></canvas>
 
 <!-- MAIN MENU -->
 <!-- BUILD 136: the studio — your car on a turntable — drawn behind the main menu and the garage -->
-<canvas id="garage-canvas"></canvas>
+<canvas id="garage-canvas" aria-hidden="true"></canvas>
 <div id="screen-main" class="screen">
-  <div class="title">OUTLAP</div>
-  <div class="tagline">GRAND PRIX RACING</div>
-  <div class="menu-box">
-    <div id="menu-driver" title="Choose your team and driver"></div>
-    <button class="btn accent" id="btn-career">Driver Career<small id="btn-career-sub">Start your own</small></button>
-    <button class="btn" data-mode="practice">Practice</button>
-    <button class="btn" data-mode="qualify">Qualify</button>
-    <button class="btn" data-mode="race">Race</button>
-    <button class="btn" data-mode="gp">Grand Prix Weekend</button>
-    <div class="menu-pair"><button class="btn" data-mode="season">Season</button><button class="btn" id="btn-past-seasons" title="Every season you've raced: qualifying and race results for each round">Past Seasons</button><button class="btn" id="btn-garage" title="See the cars up close: turn them round, zoom in, spin the wheels">Garage</button></div>
-    <div style="margin-top:10px;">
-      <div style="font-size:11px; letter-spacing:2px; color:#7d8db0; margin-bottom:6px; display:flex; justify-content:space-between;">
-        <span>AI LEVEL <span style="color:#5b6b8c;">· every mode</span></span><span id="diff-label" style="color:#cdd8f0;">Pro</span>
-      </div>
-      <input type="range" id="diff-slider" min="0.95" max="1.20" step="0.005" value="1.06">
-      <div style="display:flex; justify-content:space-between; font-size:9px; letter-spacing:1px; color:#5b6b8c; margin-top:2px;">
-        <span>ROOKIE</span><span>PRO</span><span>ALIEN</span>
-      </div>
-      <div class="ai-scope">Practice traffic · Qualifying · Race · GP Weekend · Season — also in the pause menu</div>
+  <div class="hm">
+    <div class="hm-bar">
+      <h1 class="title" aria-label="Outlap, Grand Prix racing"><svg viewBox="-6 0 92 80" aria-hidden="true"><g transform="translate(10 0) skewX(-10)" fill="none" stroke-width="13"><circle cx="44" cy="40" r="33" stroke="currentColor"/><path d="M71.500 58.200A33 33 0 0 1 32.700 71" stroke="#ff6a1f"/></g></svg><span aria-hidden="true">UTLAP</span></h1>
+      <button class="btn" id="btn-settings" aria-expanded="false" aria-controls="hm-settings">Settings <small id="btn-settings-sub"></small></button>
     </div>
-    <div style="margin-top:10px;">
-      <div style="font-size:11px; letter-spacing:2px; color:#7d8db0; margin-bottom:6px;">RACE DISTANCE</div>
-      <div class="row-opts" id="dist-row" style="margin-top:0;">
+    <section id="hm-career" class="none" aria-label="Driver career">
+      <div id="hm-dash"></div>
+      <div class="hm-acts">
+        <button class="btn accent" id="hm-go">New career</button>
+        <button class="btn" id="btn-career">Career home<small id="btn-career-sub"></small></button>
+      </div>
+      <button class="hm-quiet hidden" id="hm-new">Start a new career</button>
+    </section>
+    <nav class="hm-modes" aria-label="Other ways to race">
+      <section class="hm-mode hm-gp" aria-label="Grand Prix">
+        <div class="hm-gp-top"><h2>Grand Prix</h2><button id="menu-driver" title="Choose your team and driver for Grand Prix and Season"></button></div>
+        <div class="hm-gp-go">
+          <button class="btn" data-mode="gp">Full weekend</button>
+          <button class="btn" data-mode="practice">Practice</button>
+          <button class="btn" data-mode="qualify">Qualifying</button>
+          <button class="btn" data-mode="race">Race</button>
+        </div>
+      </section>
+      <button class="btn hm-mode" data-mode="season"><b class="h">Season</b><small id="hm-season-sub"></small></button>
+      <button class="btn hm-mode" id="btn-garage" title="See the cars up close: turn them round, zoom in, spin the wheels"><b class="h">Garage</b><small>All 11 cars, up close</small></button>
+      <button class="btn hm-mode" id="btn-past-seasons" title="Every season you've raced: qualifying and race results for each round"><b class="h">Records and statistics</b><small id="hm-records-sub"></small></button>
+    </nav>
+    <div id="loading-note">Loading 3D engine…</div>
+  </div>
+  <!-- settings: the same controls as before, one sheet -->
+  <div id="hm-settings" class="hidden" role="dialog" aria-modal="true" aria-labelledby="hm-set-h">
+    <div class="hm-sheet">
+      <div class="hm-sheet-top"><h2 id="hm-set-h">Settings</h2><button class="btn small back-link" id="hm-set-close">Done</button></div>
+      <h3><label for="diff-slider">AI level</label><span id="diff-label"></span></h3>
+      <input type="range" id="diff-slider" min="0.95" max="1.20" step="0.005" value="1.06">
+      <div class="scale"><span>Rookie</span><span>Pro</span><span>Alien</span></div>
+      <p class="hint">Used in every mode. You can also change it from the pause menu. A career keeps its own level and distance.</p>
+      <h3>Race distance</h3>
+      <div class="row-opts seg" id="dist-row" style="margin-top:0;">
         <button class="btn small selected" data-dist="short">Short</button>
         <button class="btn small" data-dist="half">Half</button>
         <button class="btn small" data-dist="full">Full</button>
       </div>
-    </div>
-    <div style="margin-top:10px;">
-      <div style="font-size:11px; letter-spacing:2px; color:#7d8db0; margin-bottom:6px;">INCIDENTS <span style="color:#5b6b8c;">· failures, VSC, safety car, red flags</span></div>
-      <div class="row-opts" id="inc-row" style="margin-top:0;">
+      <h3>Incidents</h3>
+      <div class="row-opts seg" id="inc-row" style="margin-top:0;">
         <button class="btn small" data-inc="off">Off</button>
         <button class="btn small selected" data-inc="realistic">Realistic</button>
         <button class="btn small" data-inc="chaos">Chaos</button>
       </div>
-    </div>
-    <div style="margin-top:10px;">
-      <div style="font-size:11px; letter-spacing:2px; color:#7d8db0; margin-bottom:6px;">DRIVING AIDS <span style="color:#5b6b8c;">· fewer aids = harder, faster</span></div>
-      <div class="row-opts" id="assist-row" style="margin-top:0; flex-wrap:wrap; gap:6px 8px;">
+      <p class="hint">Car failures, virtual and full safety cars, red flags.</p>
+      <div id="assist-row">
+      <h3>Driving aids</h3>
+      <div class="opts">
         <button class="btn small selected" id="as-abs">ABS ON</button>
         <button class="btn small selected" id="as-steer">STEER ON</button>
         <button class="btn small selected" id="as-line">LINE CORNERS</button>
         <button class="btn small" id="as-brake">BRAKE AID OFF</button>
         <button class="btn small selected" id="as-ghost" title="A see-through car driving your best lap, in practice and qualifying (G)">GHOST ON</button>
         <button class="btn small selected" id="as-tips" title="One line after each lap: where the most time went">COACH TIPS ON</button>
-        <button class="btn small" id="as-gfx" title="AUTO adapts to your device · SHARP = best looks · SMOOTH = best frame rate">GRAPHICS AUTO</button>
+      </div>
+      <p class="hint">Fewer aids: harder, and faster.</p>
+      <h3>Sound and radio</h3>
+      <div class="opts">
         <button class="btn small" id="as-music">MUSIC ON</button>
         <button class="btn small" id="as-sound">SOUND ON</button>
         <button class="btn small selected" id="as-radio" title="ON = text and voice · TEXT ONLY = no voice · OFF = only race control's orders">ENGINEER ON</button>
         <button class="btn small" id="as-radio-vol" title="Engineer radio volume">RADIO VOL MED</button>
         <button class="btn small" id="as-radio-test">TEST RADIO</button>
+      </div>
+      <h3>Graphics and controls</h3>
+      <div class="opts">
+        <button class="btn small" id="as-gfx" title="AUTO adapts to your device · SHARP = best looks · SMOOTH = best frame rate">GRAPHICS AUTO</button>
         <button class="btn small touch-only" id="as-controls" onclick="window.OUTLAP_OPEN_CONTROLS&&OUTLAP_OPEN_CONTROLS()">CONTROLS</button>
         <button class="btn small pad-only selected" id="as-pad-rumble" title="Controller vibration on kerbs, lock-ups and contact">PAD RUMBLE ON</button>
         <button class="btn small pad-only" id="as-pad-steer" title="SOFT = gentle near the centre · SHARP = direct">PAD STEERING NORMAL</button>
         <button class="btn small pad-only" id="as-pad-dz" title="How far the stick moves before the car turns">STICK DEAD ZONE MEDIUM</button>
       </div>
+      </div>
     </div>
   </div>
-  <div id="loading-note">Loading 3D engine…</div>
 </div>
 
 <!-- TRACK SELECT -->
 <div id="screen-track" class="screen hidden">
-  <h2 class="screen-head">Select Circuit</h2>
+  <button class="back-link" data-back="main">&larr; Back</button>
+  <h2 class="screen-head">Choose a circuit</h2>
   <div class="screen-sub" id="track-mode-label">2026 SEASON — 24 ROUNDS</div>
-  <div id="track-wrap"><canvas id="track-globe" width="720" height="720" title="Drag to spin · click a pin to pick that circuit"></canvas><div id="track-grid"></div></div>
-  <div class="back-link" data-back="main">&larr; BACK</div>
+  <div id="track-wrap"><canvas id="track-globe" aria-hidden="true" width="720" height="720" title="Drag to spin · click a pin to pick that circuit"></canvas><div id="track-grid"></div></div>
 </div>
 
 <!-- TEAM & DRIVER SELECT -->
 <div id="screen-team" class="screen hidden">
+  <button class="back-link" data-back="main">&larr; Back</button>
   <h2 class="screen-head">Choose your seat</h2>
   <div class="screen-sub" id="team-sub">Your car's pace follows the team's pecking order &mdash; pick a top team to fight for wins, or a midfield car for a challenge</div>
   <div id="team-wrap">
     <div id="team-grid"></div>
     <div id="team-detail">
-      <canvas id="team-car" width="560" height="250"></canvas>
+      <canvas id="team-car" aria-hidden="true" width="560" height="250"></canvas>
       <div id="team-title"><span id="team-name"></span><span id="team-rank"></span></div>
       <div id="team-pacebar"><div id="team-pacefill"></div></div>
       <div id="driver-cards"></div>
     </div>
   </div>
-  <div class="back-link" data-back="main">&larr; BACK</div>
 </div>
 
 <!-- GARAGE (BUILD 134): every car up close — drag to turn, zoom, spin the wheels -->
 <div id="screen-garage" class="screen hidden">
   <div id="gr-top">
-    <div id="gr-title">GARAGE</div>
+    <button class="back-link" id="gr-back">&larr; Home</button>
+    <h2 id="gr-title" class="sr">Garage</h2>
     <div id="gr-car"><span id="gr-sw"></span><span id="gr-team"></span></div>
+    <p id="gr-facts"></p>
+    <div class="gr-pace" aria-hidden="true"><i id="gr-pacefill"></i></div>
+    <p id="gr-best"></p>
     <div id="gr-driver"></div>
+    <div id="gr-skill"></div>
+    <div class="gr-pick"><button class="btn small" id="gr-race">Race as this driver</button><button class="btn small" id="gr-mate">Team-mate</button></div>
   </div>
-  <div id="gr-teams"><button class="btn small" id="gr-prev" title="Previous team">&lsaquo;</button><span id="gr-tname"></span><button class="btn small" id="gr-next" title="Next team">&rsaquo;</button></div>
+  <div id="gr-teams">
+    <div class="gr-step"><button class="btn small" id="gr-prev" title="Previous team" aria-label="Previous team">&lsaquo;</button><span id="gr-tname"></span><button class="btn small" id="gr-next" title="Next team" aria-label="Next team">&rsaquo;</button></div>
+    <div id="gr-list"></div>
+  </div>
   <div id="gr-bar">
-    <div class="gr-group"><span class="gr-k">VIEW</span><button class="btn small" data-gv="front">Front</button><button class="btn small" data-gv="side">Side</button><button class="btn small" data-gv="rear">Rear</button><button class="btn small" data-gv="top">Top</button><button class="btn small" data-gv="cockpit">Cockpit</button><button class="btn small" data-gv="wheel">Wheel</button></div>
-    <div class="gr-group"><span class="gr-k">CAR</span><button class="btn small" id="gr-mate">Team-mate</button><button class="btn small" id="gr-spin">Turntable: On</button><button class="btn small" id="gr-roll">Wheels: Still</button><button class="btn small" id="gr-drs">DRS: Closed</button><button class="btn small" id="gr-tyre">Tyres: Soft</button></div>
+    <div class="gr-group" role="group" aria-label="Camera"><span class="gr-k">Camera</span><div class="seg"><button class="btn small" data-gv="front">Front</button><button class="btn small" data-gv="side">Side</button><button class="btn small" data-gv="rear">Rear</button><button class="btn small" data-gv="top">Top</button><button class="btn small" data-gv="cockpit">Cockpit</button><button class="btn small" data-gv="wheel">Wheel</button></div></div>
+    <div class="gr-group" role="group" aria-label="Car"><span class="gr-k">Car</span><button class="btn small" id="gr-spin">Turntable: On</button><button class="btn small" id="gr-roll">Wheels: Still</button><button class="btn small" id="gr-drs">DRS: Closed</button></div>
+    <div class="gr-group gr-tyres" role="group" aria-label="Tyres"><span class="gr-k">Tyres</span><button class="gr-t" data-gt="soft" aria-label="Soft tyres">S</button><button class="gr-t" data-gt="medium" aria-label="Medium tyres">M</button><button class="gr-t" data-gt="hard" aria-label="Hard tyres">H</button><button class="gr-t" data-gt="inter" aria-label="Intermediate tyres">I</button><button class="gr-t" data-gt="wet" aria-label="Wet tyres">W</button><button class="btn small" id="gr-tyre" title="Next tyre">Tyres: Soft</button></div>
   </div>
-  <div id="gr-hint">Drag to turn &middot; scroll or pinch to zoom &middot; double-click to reset</div>
-  <div class="back-link" id="gr-back">&larr; BACK</div>
+  <div id="gr-hint">Drag to turn, scroll or pinch to zoom, double-click to reset</div>
 </div>
 
 <!-- RACE OPTIONS -->
 <div id="screen-raceopts" class="screen hidden">
-  <h2 class="screen-head">Race Setup</h2>
+  <button class="back-link" data-back="track">&larr; Back</button>
+  <h2 class="screen-head">Race setup</h2>
   <div class="screen-sub" id="raceopts-track-label"></div>
   <div class="menu-box">
-    <button class="btn" id="opt-fullgrid">Full Grid — 22 Cars</button>
-    <button class="btn" id="opt-h2h">Head-to-Head — Choose Rival</button>
-    <div class="row-opts" id="ro-dist-row">
+    <button class="btn" id="opt-fullgrid">Full grid<small>All 22 cars</small></button>
+    <button class="btn" id="opt-h2h">Head to head<small>You against one rival</small></button>
+    <div class="row-opts seg" id="ro-dist-row">
       <button class="btn small" data-dist="short" id="ro-short">Short</button>
       <button class="btn small" data-dist="half" id="ro-half">Half</button>
       <button class="btn small" data-dist="full" id="ro-full">Full</button>
     </div>
   </div>
-  <div class="back-link" data-back="track">&larr; BACK</div>
+  <div id="ro-track"></div>
 </div>
 
 <!-- OPPONENT SELECT -->
 <div id="screen-opponent" class="screen hidden">
-  <h2 class="screen-head">Choose Your Rival</h2>
-  <div class="screen-sub">HEAD-TO-HEAD</div>
+  <button class="back-link" data-back="raceopts">&larr; Back</button>
+  <h2 class="screen-head">Choose your rival</h2>
+  <div class="screen-sub">Head to head</div>
   <div id="opp-grid"></div>
-  <div class="back-link" data-back="raceopts">&larr; BACK</div>
 </div>
 
 <!-- RESULTS -->
 <div id="screen-results" class="screen hidden">
+  <ol class="wk" id="results-steps"></ol>
   <h2 class="screen-head" id="results-title">Session Results</h2>
   <div class="screen-sub" id="results-sub"></div>
   <div id="results-champ" class="hidden"></div>
+  <div id="results-me"></div>
   <div id="results-career" class="hidden"></div>
-  <div id="results-table"></div>
-  <div class="screen-sub" id="results-pace" style="margin-top:8px;font-size:12px;opacity:.85"></div>
-  <div class="menu-box" style="margin-top:22px; width:340px;">
+  <div id="results-table" tabindex="0" role="region" aria-label="Classification"></div>
+  <div class="screen-sub" id="results-pace"></div>
+  <div class="menu-box">
     <button class="btn accent hidden" id="btn-next">Continue</button>
-    <button class="btn" id="btn-coach">Driving Analysis</button>
-    <button class="btn" id="btn-restart">Restart Session</button>
-    <button class="btn" id="btn-menu">Main Menu</button>
+    <button class="btn" id="btn-coach">Driving analysis</button>
+    <button class="btn" id="btn-restart">Restart session</button>
+    <button class="btn" id="btn-menu">Main menu</button>
   </div>
 </div>
 
 <!-- PODIUM CELEBRATION -->
 <div id="podium-screen" class="screen hidden">
-  <canvas id="confetti-canvas"></canvas>
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
   <div id="podium-pos" class="p1">P1</div>
   <div id="podium-name"></div>
   <div id="podium-sub"></div>
-  <div class="menu-box" style="width:340px;">
+  <ol id="podium-three"></ol>
+  <div class="menu-box">
     <button class="btn accent" id="podium-continue">Continue</button>
   </div>
 </div>
 
 <!-- SEASON STANDINGS -->
 <div id="screen-standings" class="screen hidden">
-  <h2 class="screen-head">Championship Standings</h2>
+  <h2 class="screen-head">Championship</h2>
   <div class="screen-sub" id="standings-sub"></div>
   <div id="standings-title"></div>
-  <div id="standings-toggle" style="display:flex; gap:10px; margin-bottom:14px;">
+  <div id="standings-toggle" class="seg" role="group" aria-label="Table">
     <button class="btn small selected" id="st-view-drivers">Drivers</button>
     <button class="btn small" id="st-view-teams">Constructors</button>
     <button class="btn small" id="st-view-calendar">Calendar</button>
   </div>
-  <div id="standings-table"></div>
+  <div id="standings-table" tabindex="0" role="region" aria-label="Championship table"></div>
   <div id="st-prefs">
-    <div class="stp-col"><div class="stp-k">AI DIFFICULTY <span id="st-diff-label"></span></div>
+    <div class="stp-col"><div class="stp-k"><label for="st-diff">AI level</label> <span id="st-diff-label"></span></div>
       <input type="range" id="st-diff" class="diff-range" min="0.95" max="1.20" step="0.005" value="1.06"></div>
-    <div class="stp-col"><div class="stp-k">RACE DISTANCE</div>
-      <div class="row-opts" id="st-dist-row" style="margin-top:0;">
+    <div class="stp-col"><div class="stp-k">Race distance</div>
+      <div class="row-opts seg" id="st-dist-row" style="margin-top:0;">
         <button class="btn small" data-dist="short">Short</button>
         <button class="btn small" data-dist="half">Half</button>
         <button class="btn small" data-dist="full">Full</button>
       </div></div>
-    <div class="stp-col"><div class="stp-k">INCIDENTS</div>
-      <div class="row-opts" id="st-inc-row" style="margin-top:0;">
+    <div class="stp-col"><div class="stp-k">Incidents</div>
+      <div class="row-opts seg" id="st-inc-row" style="margin-top:0;">
         <button class="btn small" data-inc="off">Off</button>
         <button class="btn small" data-inc="realistic">Realistic</button>
         <button class="btn small" data-inc="chaos">Chaos</button>
       </div></div>
   </div>
-  <div class="menu-box" style="margin-top:14px; width:340px;">
+  <div class="menu-box">
     <button class="btn accent" id="btn-nextround">Next Round</button>
-    <button class="btn hidden" id="btn-career-home">Career Home</button>
-    <button class="btn" id="btn-newseason">New Season</button>
-    <button class="btn" id="btn-st-past">Past Seasons</button>
-    <button class="btn" id="btn-standings-menu">Main Menu</button>
+    <button class="btn hidden" id="btn-career-home">Career home</button>
+    <button class="btn" id="btn-newseason">New season</button>
+    <button class="btn" id="btn-st-past">Records and past seasons</button>
+    <button class="btn" id="btn-standings-menu">Main menu</button>
   </div>
 </div>
 
 <!-- PAST SEASONS (BUILD 132) -->
 <div id="screen-seasons" class="screen hidden">
+  <button class="back-link" id="ps-back">&larr; Back</button>
   <h2 class="screen-head" id="ps-head">Past Seasons</h2>
   <div class="screen-sub" id="ps-sub"></div>
   <div id="ps-tabs"></div>
-  <div id="ps-body"></div>
+  <div id="ps-body" tabindex="0" role="region" aria-label="Records"></div>
   <div id="ps-foot"></div>
-  <div class="back-link" id="ps-back">&larr; BACK</div>
 </div>
 
 <!-- DRIVING ANALYSIS (2.2: coach.js, coachui.js) -->
 <div id="screen-coach" class="screen hidden">
-  <h2 class="screen-head">Driving Analysis</h2>
+  <button class="back-link" id="co-back">&larr; Back</button>
+  <h2 class="screen-head">Driving analysis</h2>
   <div class="screen-sub" id="co-sub"></div>
   <div id="co-tabs"></div>
-  <div id="co-body"></div>
-  <div class="back-link" id="co-back">&larr; BACK</div>
+  <div id="co-body" tabindex="0" role="region" aria-label="Analysis"></div>
 </div>
 
 <!-- DRIVER CAREER (2.2: career.js, careerui.js) -->
 <div id="screen-career" class="screen hidden">
+  <button class="back-link" data-act="menu">&larr; Home</button>
   <h2 class="screen-head" id="career-head">Driver Career</h2>
   <div class="screen-sub" id="career-sub"></div>
   <div id="career-body"></div>
 </div>
 
 <!-- PAUSE -->
-<div id="screen-pause" class="screen hidden" style="background:rgba(5,6,10,.85);">
+<div id="screen-pause" class="screen hidden">
+  <ol class="wk" id="pause-steps"></ol>
   <h2 class="screen-head">Paused</h2>
   <div class="menu-box">
-    <button class="btn" id="btn-resume">Resume</button>
-    <button class="btn" id="btn-coach2">Driving Analysis</button>
-    <button class="btn accent hidden" id="btn-next2">Next Session</button>
-    <button class="btn hidden" id="btn-endq">End Qualifying — Keep My Time</button>
-    <button class="btn hidden" id="btn-skipq">Skip Qualifying</button>
-    <button class="btn hidden" id="btn-endrace">End Race Now — Take the Result</button>
-    <button class="btn hidden" id="btn-recover">Back to the Pits — Repair</button>
-    <button class="btn" id="btn-restart2">Restart Session</button>
+    <button class="btn accent" id="btn-resume">Resume</button>
+    <button class="btn" id="btn-coach2">Driving analysis</button>
+    <button class="btn hidden" id="btn-next2">Next Session</button>
+    <button class="btn hidden" id="btn-endq">End qualifying<small>Keep my time</small></button>
+    <button class="btn hidden" id="btn-skipq">Skip qualifying</button>
+    <button class="btn hidden" id="btn-endrace">End race now<small>Take the projected result</small></button>
+    <button class="btn hidden" id="btn-recover">Back to the pits<small>Car repaired</small></button>
+    <button class="btn" id="btn-restart2">Restart session</button>
+    <button class="btn" id="btn-menu2">Main menu</button>
+  </div>
+  <div class="menu-box ps-set">
     <button class="btn" id="btn-music2">Music: On</button>
     <button class="btn" id="btn-engineer2">Engineer: On</button>
     <button class="btn" id="btn-radiovol2">Radio Volume: Med</button>
     <div id="pause-ai">
-      <div class="stp-k" style="display:flex;justify-content:space-between;"><span>AI LEVEL</span><span id="pause-diff-label" style="color:#cdd8f0;"></span></div>
+      <div class="stp-k"><label for="pause-diff">AI level</label><span id="pause-diff-label"></span></div>
       <input type="range" id="pause-diff" class="diff-range" min="0.95" max="1.20" step="0.005" value="1.06">
       <div id="pause-ai-note"></div>
     </div>
     <button class="btn touch-only" id="btn-controls2" onclick="window.OUTLAP_OPEN_CONTROLS&&OUTLAP_OPEN_CONTROLS()">Controls</button>
-    <button class="btn" id="btn-menu2">Main Menu</button>
   </div>
 </div>
 
 <!-- HUD -->
 <div id="hud">
-  <div id="vignette"></div>
-  <div id="rain-haze"></div>
-  <div id="rain-overlay"></div>
+  <div id="vignette" aria-hidden="true"></div>
+  <div id="rain-haze" aria-hidden="true"></div>
+  <div id="rain-overlay" aria-hidden="true"></div>
   <div class="hud-panel" id="timing">
     <div class="t-row"><span class="t-label">Current</span><span class="t-val" id="cur-time">--:--.---</span></div>
     <div class="t-row"><span class="t-label">Last</span><span class="t-val" id="last-time">--:--.---</span></div>
@@ -1031,23 +970,24 @@
     <div id="weather-text">DRY</div>
     <div id="weather-bar"><div id="weather-fill"></div></div>
   </div>
-  <div id="car-tags"></div>
+  <div id="car-tags" aria-hidden="true"></div>
   <!-- BUILD 133: rev cluster — LED shift lights over speed | gear | DRS -->
   <div id="rev-cluster">
     <div id="shift-lights"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
     <div id="rc-row">
       <div id="rc-speed"><span id="speed-val">0</span><span id="speed-unit">KM/H</span></div>
       <div id="gear-val">N</div>
-      <div id="rc-drs"><span id="drs-badge">DRS</span></div>
+      <div id="rc-drs"><span id="drs-badge">DRS</span><div id="drs-info"></div></div>
     </div>
     <div id="rpm-bar"><div id="rpm-fill"></div></div>
   </div>
+  <!-- your car: damage, tyres, the next stop, DRS and the aids -->
   <div class="hud-panel" id="speedo">
     <div id="dmg-info"></div>
-    <div id="drs-info"></div>
+    <div id="tyre-row"><span id="tyre-dot"><span id="tyre-letter">M</span></span>
+      <div class="ty"><div class="ty-l"><b id="tyre-name">Medium</b><b id="tyre-life">100%</b></div><div id="tyre-bar"><div id="tyre-fill"></div></div><div class="ty-l"><span id="tyre-temp">60°</span><span id="aid-flat" style="display:none"></span></div></div></div>
+    <div id="pit-plan"></div>
     <div id="aid-row"><span id="aid-abs">ABS</span><span id="aid-tc">TC</span><span id="aid-lock">LOCK</span></div>
-    <div id="aid-flat" style="display:none"></div>
-    <div id="tyre-row"><span id="tyre-temp">60°</span><span id="tyre-dot"></span><span id="tyre-letter">M</span><div id="tyre-bar"><div id="tyre-fill"></div></div></div>
   </div>
   <div id="pit-hint" class="hidden">P — PIT</div>
   <div id="pit-ui"><div class="pu-box">
@@ -1059,7 +999,7 @@
     <div id="pit-msg"></div>
   </div></div>
   <div id="title-battle" class="hidden"></div>
-  <div id="spotter" class="hidden">
+  <div id="spotter" aria-hidden="true" class="hidden">
     <div class="sp-arrow" data-s="a"></div><div class="sp-arrow" data-s="l"></div><div class="sp-arrow" data-s="r"></div>
     <div class="sp-arrow" data-s="bl"></div><div class="sp-arrow" data-s="b"></div><div class="sp-arrow" data-s="br"></div>
     <div id="sp-bar-l" class="sp-bar"></div><div id="sp-bar-r" class="sp-bar"></div>
@@ -1075,49 +1015,50 @@
     </div>
     <div id="bc-hint"></div>
   </div>
-  <div id="stewards"></div>
+  <div id="stewards" role="log" aria-live="polite"></div>
   <div id="controls-hint"><span class="kc"><kbd>W</kbd><kbd>&uarr;</kbd>Throttle</span><span class="kc"><kbd>S</kbd><kbd>&darr;</kbd><kbd>Space</kbd>Brake</span><span class="kc"><kbd>A</kbd><kbd>D</kbd>Steer</span><span class="kc"><kbd>C</kbd>Camera</span><span class="kc"><kbd>L</kbd>Racing line</span><span class="kc"><kbd>V</kbd>Look back</span><span class="kc"><kbd>P</kbd>Pit</span><span class="kc"><kbd>M</kbd>Map</span><span class="kc"><kbd>N</kbd>Sound</span><span class="kc"><kbd>R</kbd>Reset</span><span class="kc"><kbd>Esc</kbd>Pause</span></div>
 </div>
 
 <!-- TYRE COMPOUND PICKER -->
-<div id="tyre-picker" class="hidden">
-  <div class="tp-title" id="tp-title-text">Select Tyres</div>
+<div id="tyre-picker" class="hidden" role="dialog" aria-labelledby="tp-title-text">
+  <div class="tp-title" id="tp-title-text">Choose your tyres</div>
+  <div id="tp-grid" class="hidden"></div>
   <div id="tp-weather">FORECAST: DRY</div>
-  <div class="tp-label" id="tp-start-label">STARTING TYRE</div>
+  <div class="tp-label" id="tp-start-label">Starting tyre</div>
   <div class="tp-row" id="tp-start-row">
-    <button class="btn small tyre-btn" data-tyre="soft" data-name="SOFT">S</button>
-    <button class="btn small tyre-btn selected" data-tyre="medium" data-name="MEDIUM">M</button>
-    <button class="btn small tyre-btn" data-tyre="hard" data-name="HARD">H</button>
-    <button class="btn small tyre-btn wet-tyre hidden" data-tyre="inter" data-name="INTER">I</button>
-    <button class="btn small tyre-btn wet-tyre hidden" data-tyre="wet" data-name="WET">W</button>
+    <button class="btn small tyre-btn" data-tyre="soft" data-name="Soft" aria-label="Soft">S</button>
+    <button class="btn small tyre-btn selected" data-tyre="medium" data-name="Medium" aria-label="Medium">M</button>
+    <button class="btn small tyre-btn" data-tyre="hard" data-name="Hard" aria-label="Hard">H</button>
+    <button class="btn small tyre-btn wet-tyre hidden" data-tyre="inter" data-name="Inter" aria-label="Intermediate">I</button>
+    <button class="btn small tyre-btn wet-tyre hidden" data-tyre="wet" data-name="Wet" aria-label="Wet">W</button>
   </div>
-  <div class="tp-label hidden" id="tp-strat-label">RACE STRATEGY</div>
+  <div class="tp-label hidden" id="tp-strat-label">Pit stops</div>
   <div class="tp-row hidden" id="tp-strat-row">
-    <button class="btn small" data-stops="0">NO STOP</button>
-    <button class="btn small selected" data-stops="1">1 STOP</button>
-    <button class="btn small" data-stops="2">2 STOPS</button>
+    <button class="btn small" data-stops="0">No stop</button>
+    <button class="btn small selected" data-stops="1">1 stop</button>
+    <button class="btn small" data-stops="2">2 stops</button>
   </div>
   <div class="tp-label hidden" id="tp-rec">RECOMMENDED: 1 STOP</div>
-  <div class="tp-label hidden" id="tp-pit-label">PIT STOP TYRE</div>
+  <div class="tp-label hidden" id="tp-pit-label">Tyre at the stop</div>
   <div class="tp-row hidden" id="tp-pit-row">
-    <button class="btn small tyre-btn" data-tyre="soft" data-name="SOFT">S</button>
-    <button class="btn small tyre-btn" data-tyre="medium" data-name="MEDIUM">M</button>
-    <button class="btn small tyre-btn" data-tyre="hard" data-name="HARD">H</button>
-    <button class="btn small tyre-btn wet-tyre hidden" data-tyre="inter" data-name="INTER">I</button>
-    <button class="btn small tyre-btn wet-tyre hidden" data-tyre="wet" data-name="WET">W</button>
+    <button class="btn small tyre-btn" data-tyre="soft" data-name="Soft" aria-label="Soft">S</button>
+    <button class="btn small tyre-btn" data-tyre="medium" data-name="Medium" aria-label="Medium">M</button>
+    <button class="btn small tyre-btn" data-tyre="hard" data-name="Hard" aria-label="Hard">H</button>
+    <button class="btn small tyre-btn wet-tyre hidden" data-tyre="inter" data-name="Inter" aria-label="Intermediate">I</button>
+    <button class="btn small tyre-btn wet-tyre hidden" data-tyre="wet" data-name="Wet" aria-label="Wet">W</button>
   </div>
-  <div class="tp-label hidden" id="tp-pit2-label">SECOND STOP TYRE</div>
+  <div class="tp-label hidden" id="tp-pit2-label">Tyre at the second stop</div>
   <div class="tp-row hidden" id="tp-pit2-row">
-    <button class="btn small tyre-btn" data-tyre="soft" data-name="SOFT">S</button>
-    <button class="btn small tyre-btn" data-tyre="medium" data-name="MEDIUM">M</button>
-    <button class="btn small tyre-btn" data-tyre="hard" data-name="HARD">H</button>
-    <button class="btn small tyre-btn wet-tyre hidden" data-tyre="inter" data-name="INTER">I</button>
-    <button class="btn small tyre-btn wet-tyre hidden" data-tyre="wet" data-name="WET">W</button>
+    <button class="btn small tyre-btn" data-tyre="soft" data-name="Soft" aria-label="Soft">S</button>
+    <button class="btn small tyre-btn" data-tyre="medium" data-name="Medium" aria-label="Medium">M</button>
+    <button class="btn small tyre-btn" data-tyre="hard" data-name="Hard" aria-label="Hard">H</button>
+    <button class="btn small tyre-btn wet-tyre hidden" data-tyre="inter" data-name="Inter" aria-label="Intermediate">I</button>
+    <button class="btn small tyre-btn wet-tyre hidden" data-tyre="wet" data-name="Wet" aria-label="Wet">W</button>
   </div>
   <button class="btn accent" id="tp-confirm">Confirm</button>
 </div>
 
-<div id="msg-banner"></div>
+<div id="msg-banner" role="status"></div>
 <!-- BUILD 136: race intro — flyover with the title card, then down the grid -->
 <div id="race-intro" class="hidden">
   <div class="ri-bar top"></div><div class="ri-bar bot"></div>
@@ -1129,7 +1070,7 @@
   <div class="light"></div><div class="light"></div><div class="light"></div><div class="light"></div><div class="light"></div>
 </div>
 
-<script src="beta.js?v=149"></script>
+<script src="beta.js?v=150"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <!-- post-processing pipeline (r128 examples, attach to THREE.*) -->
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
@@ -1144,30 +1085,31 @@
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/SSAOPass.js"></script>
-<script src="tiltmath.js?v=149"></script>
-<script src="gamepad.js?v=149"></script>
-<script src="touch.js?v=149"></script>
-<script src="trackdata.js?v=149"></script>
-<script src="tracks.js?v=149"></script>
-<script src="audio.js?v=149"></script>
-<script src="carmodel.js?v=149"></script>
-<script src="elevations.js?v=149"></script>
-<script src="trackbuilder.js?v=149"></script>
-<script src="pitlane.js?v=149"></script>
-<script src="scenery.js?v=149"></script>
-<script src="racelines.js?v=149"></script>
-<script src="racingline.js?v=149"></script>
-<script src="physics.js?v=149"></script>
-<script src="personality.js?v=149"></script>
-<script src="ai.js?v=149"></script>
-<script src="rules.js?v=149"></script>
-<script src="racecontrol.js?v=149"></script>
-<script src="globe.js?v=149"></script>
-<script src="coach.js?v=149"></script>
-<script src="coachui.js?v=149"></script>
-<script src="career.js?v=149"></script>
-<script src="careerui.js?v=149"></script>
-<script src="engineer.js?v=149"></script>
-<script src="main.js?v=149"></script>
+<script src="tiltmath.js?v=150"></script>
+<script src="gamepad.js?v=150"></script>
+<script src="touch.js?v=150"></script>
+<script src="trackdata.js?v=150"></script>
+<script src="tracks.js?v=150"></script>
+<script src="audio.js?v=150"></script>
+<script src="carmodel.js?v=150"></script>
+<script src="elevations.js?v=150"></script>
+<script src="trackbuilder.js?v=150"></script>
+<script src="pitlane.js?v=150"></script>
+<script src="scenery.js?v=150"></script>
+<script src="racelines.js?v=150"></script>
+<script src="racingline.js?v=150"></script>
+<script src="physics.js?v=150"></script>
+<script src="personality.js?v=150"></script>
+<script src="ai.js?v=150"></script>
+<script src="rules.js?v=150"></script>
+<script src="racecontrol.js?v=150"></script>
+<script src="globe.js?v=150"></script>
+<script src="coach.js?v=150"></script>
+<script src="coachui.js?v=150"></script>
+<script src="career.js?v=150"></script>
+<script src="careerui.js?v=150"></script>
+<script src="engineer.js?v=150"></script>
+<script src="homeui.js?v=150"></script>
+<script src="main.js?v=150"></script>
 </body>
 </html>

@@ -136,7 +136,7 @@ function globeTick(now) {
     let dl = lo - GLOBE.lon0; dl = ((dl + 540) % 360) - 180;
     const k = Math.min(1, dt * 3.2);
     GLOBE.lon0 += dl * k; GLOBE.lat0 += (Math.max(-40, Math.min(55, la)) * 0.8 - GLOBE.lat0) * k;
-  } else if (!GLOBE.drag) GLOBE.lon0 += dt * 6;                      // idle spin
+  } else if (!GLOBE.drag && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)) GLOBE.lon0 += dt * 6;                      // idle spin
   globeDraw();
 }
 

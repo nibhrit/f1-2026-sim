@@ -183,7 +183,7 @@
   #tc-layer * { touch-action:none; -webkit-user-select:none; user-select:none; }
   #tc-layer.on { display:block; }
   .tc-pedal, .tc-arrow { position:absolute; bottom:max(10px, var(--sab)); height:calc(var(--vh) * 40); border-radius:18px; pointer-events:auto;
-    display:flex; align-items:flex-end; justify-content:center; padding-bottom:12px; font:900 12px Arial; letter-spacing:2px;
+    display:flex; align-items:flex-end; justify-content:center; padding-bottom:12px; font:700 13px 'Titillium Web',Arial,sans-serif;
     color:rgba(255,255,255,.75); border:2px solid rgba(255,255,255,.18); background:rgba(255,255,255,.08); }
   .tc-pedal { width:calc(var(--vw) * 22); max-width:220px; }
   #tc-brake { left:max(10px, var(--sal)); background:rgba(225,6,0,.16); }
@@ -197,40 +197,40 @@
   #tc-layer.mode-buttons #tc-brake { left:auto; right:calc(max(10px, var(--sar)) + min(calc(var(--vw) * 15), 160px) + 10px); }
   .tc-pedal.down, .tc-arrow.down { background:rgba(255,255,255,.32); border-color:rgba(255,255,255,.65); }
   #tc-buttons { position:absolute; top:max(10px, var(--sat)); left:50%; transform:translateX(-50%); display:flex; gap:8px; pointer-events:auto; }
-  .tc-btn { min-width:46px; height:40px; padding:0 10px; border-radius:10px; background:rgba(8,12,24,.72); border:1px solid rgba(255,255,255,.25);
-    color:#fff; font:800 12px Arial; letter-spacing:1px; display:flex; align-items:center; justify-content:center; }
+  .tc-btn { min-width:46px; height:44px; padding:0 10px; border-radius:4px; background:rgba(12,15,20,.8); border:0;
+    color:#fff; font:700 13px 'Titillium Web',Arial,sans-serif; display:flex; align-items:center; justify-content:center; }
   .tc-btn.down { background:rgba(255,255,255,.3); }
   #tc-tap { position:absolute; left:50%; top:70%; transform:translate(-50%,-50%); width:calc(var(--vw) * 38); height:calc(var(--vh) * 24); border-radius:20px; display:none;
-    background:rgba(255,209,46,.25); border:3px solid #ffd12e; color:#ffd12e; font:900 28px Arial; letter-spacing:3px; align-items:center; justify-content:center; pointer-events:auto; }
+    background:rgba(255,255,255,.18); border:3px solid #f3f5f7; color:#f3f5f7; font:700 28px 'Titillium Web',Arial,sans-serif; align-items:center; justify-content:center; pointer-events:auto; }
   #tc-perm { position:absolute; left:50%; top:calc(var(--sat) + 70px); transform:translateX(-50%); display:none; align-items:center; justify-content:center;
-    padding:10px 18px; border-radius:22px; background:rgba(255,209,46,.92); color:#111; font:900 12px Arial; letter-spacing:1.5px; pointer-events:auto; white-space:nowrap; }
-  #tc-perm.off { background:rgba(8,12,24,.85); color:#ff8a85; font-weight:700; letter-spacing:.5px; pointer-events:none; }
+    padding:10px 18px; border-radius:22px; background:#ff6a1f; color:#111; font:700 13px 'Titillium Web',Arial,sans-serif; pointer-events:auto; white-space:nowrap; }
+  #tc-perm.off { background:rgba(12,15,20,.9); color:#ff8a85; font-weight:700; pointer-events:none; }
   #tc-gauge { position:absolute; left:50%; top:calc(var(--sat) + 56px); transform:translateX(-50%); width:180px; height:6px; border-radius:3px; background:rgba(8,12,24,.6); display:none; }
   #tc-gauge div { position:absolute; top:0; bottom:0; background:#6fa0ff; border-radius:3px; }
   #tc-gauge i { position:absolute; left:50%; top:-3px; bottom:-3px; width:2px; background:rgba(255,255,255,.7); }
-  #tc-gauge.full div { background:#ffd12e; }
-  #tc-rotate { position:fixed; inset:0; z-index:200; background:#05060a; color:#dfe8ff; display:none; flex-direction:column; align-items:center; justify-content:center; gap:14px; font:800 16px Arial; letter-spacing:2px; text-align:center; padding:20px; }
-  #tc-rotate .ph { width:58px; height:96px; border:4px solid #dfe8ff; border-radius:12px; animation:tcrot 1.8s ease-in-out infinite; }
+  #tc-gauge.full div { background:#f3f5f7; }
+  #tc-rotate { position:fixed; inset:0; z-index:200; background:#090b0e; color:#f3f5f7; display:none; flex-direction:column; align-items:center; justify-content:center; gap:14px; font:700 16px 'Titillium Web',Arial,sans-serif; text-align:center; padding:20px; }
+  #tc-rotate .ph { width:58px; height:96px; border:4px solid #f3f5f7; border-radius:12px; animation:tcrot 1.8s ease-in-out infinite; }
   @keyframes tcrot { 0%,25% { transform:rotate(0) } 60%,100% { transform:rotate(-90deg) } }
   @media (orientation: portrait) and (pointer: coarse) and (max-width: 900px) { #tc-rotate.need { display:flex; } }
-  #tc-setup { position:fixed; inset:0; z-index:150; background:radial-gradient(ellipse at 50% 30%, #10182e 0%, #05060a 75%); display:none;
-    flex-direction:column; align-items:center; justify-content:center; gap:12px; padding:20px; text-align:center; }
+  #tc-setup { position:fixed; inset:0; z-index:150; background:#090b0e; display:none;
+    flex-direction:column; align-items:center; justify-content:safe center; gap:7px; padding:10px 20px; text-align:center; overflow-y:auto; touch-action:pan-y; }
   #tc-setup.on { display:flex; }
-  #tc-setup h3 { font:900 24px Arial; letter-spacing:3px; color:#dfe8ff; }
-  #tc-setup p { font:13px Arial; color:#8fa3c8; max-width:560px; line-height:1.5; }
+  #tc-setup h3 { font:700 24px 'Titillium Web',Arial,sans-serif; color:#f3f5f7; }
+  #tc-setup p { font:14px 'Titillium Web',Arial,sans-serif; color:#b4bdc9; max-width:640px; line-height:1.35; }
   .tc-choice { display:flex; gap:14px; flex-wrap:wrap; justify-content:center; }
-  .tc-opt { width:230px; padding:16px; border-radius:12px; border:2px solid #2c4270; background:#101a30; color:#fff; text-align:left; }
-  .tc-opt.sel { border-color:#ffd12e; }
-  .tc-opt b { display:block; font:900 16px Arial; letter-spacing:2px; margin-bottom:6px; }
-  .tc-opt span { font:12px Arial; color:#8fa3c8; line-height:1.4; }
-  .tc-row { display:flex; gap:12px; align-items:center; font:12px Arial; color:#cdd8f0; letter-spacing:1px; }
+  .tc-opt { width:270px; padding:9px 14px; border-radius:4px; border:2px solid #1b2129; background:#1b2129; color:#fff; text-align:left; }
+  .tc-opt.sel { border-color:#f3f5f7; }
+  .tc-opt b { display:block; font:700 16px 'Titillium Web',Arial,sans-serif; margin-bottom:2px; }
+  .tc-opt span { font:14px 'Titillium Web',Arial,sans-serif; color:#b4bdc9; line-height:1.4; }
+  .tc-row { display:flex; gap:10px; align-items:center; font:14px 'Titillium Web',Arial,sans-serif; color:#f3f5f7; }
   .tc-row input[type=range] { width:200px; }
-  .tc-go { margin-top:6px; padding:12px 28px; border-radius:8px; border:1px solid #6fa0ff; background:linear-gradient(90deg,#1a3a6b,#2f5ca8); color:#fff; font:900 15px Arial; letter-spacing:2px; }
-  .tc-feel { padding:6px 10px; border-radius:6px; border:1px solid #2c4270; background:#101a30; font:800 11px Arial; letter-spacing:1px; }
-  .tc-feel.sel { border-color:#ffd12e; color:#ffd12e; }
-  .tc-note { font-size:11px; color:#8fa3c8; max-width:520px; min-height:14px; letter-spacing:.3px; }
-  #tc-meter { width:220px; height:8px; background:#1a2440; border-radius:4px; position:relative; overflow:hidden; }
-  #tc-meter div { position:absolute; top:0; bottom:0; width:6px; left:calc(50% - 3px); background:#ffd12e; border-radius:3px; }
+  .tc-go { position:sticky; bottom:0; flex:none; box-shadow:0 0 0 6px #090b0e; margin-top:2px; padding:11px 28px; border-radius:8px; border:0; background:#ff6a1f; color:#160800; font:700 15px 'Titillium Web',Arial,sans-serif; }
+  .tc-feel { padding:6px 10px; border-radius:6px; border:1px solid #1b2129; background:#1b2129; min-height:44px; min-width:64px; color:#f3f5f7; font:600 14px 'Titillium Web',Arial,sans-serif; }
+  .tc-feel.sel { border-color:#f3f5f7; color:#f3f5f7; }
+  .tc-note { font-size:13px; color:#b4bdc9; max-width:520px; min-height:14px; }
+  #tc-meter { width:220px; height:8px; background:#28303b; border-radius:4px; position:relative; overflow:hidden; }
+  #tc-meter div { position:absolute; top:0; bottom:0; width:6px; left:calc(50% - 3px); background:#f3f5f7; border-radius:3px; }
   `;
   function el(tag, attrs, html) { const e = document.createElement(tag); Object.assign(e, attrs || {}); if (html != null) e.innerHTML = html; return e; }
 
@@ -246,15 +246,15 @@
     layer.innerHTML = `
       <div id="tc-buttons">
         <div class="tc-btn" data-k="Escape">II</div>
-        <div class="tc-btn" data-k="KeyC">CAM</div>
-        <div class="tc-btn" data-k="KeyL">LINE</div>
-        <div class="tc-btn" data-k="KeyP">PIT</div>
-        <div class="tc-btn" data-hold="KeyV">LOOK</div>
-        <div class="tc-btn" id="tc-center">⟳ CENTRE</div>
+        <div class="tc-btn" data-k="KeyC">Camera</div>
+        <div class="tc-btn" data-k="KeyL">Line</div>
+        <div class="tc-btn" data-k="KeyP">Pit</div>
+        <div class="tc-btn" data-hold="KeyV">Look</div>
+        <div class="tc-btn" id="tc-center">⟳ Centre</div>
       </div>
       <div class="tc-arrow" id="tc-left">◀</div><div class="tc-arrow" id="tc-right">▶</div>
-      <div class="tc-pedal" id="tc-brake">BRAKE</div>
-      <div class="tc-pedal" id="tc-gas">THROTTLE</div>
+      <div class="tc-pedal" id="tc-brake">Brake</div>
+      <div class="tc-pedal" id="tc-gas">Throttle</div>
       <div id="tc-tap">TAP!</div>
       <div id="tc-gauge"><div></div><i></i></div>
       <div id="tc-perm"></div>`;
@@ -419,19 +419,19 @@
   function buildSetup() {
     const s = el('div', { id: 'tc-setup' });
     s.innerHTML = `
-      <h3>HOW DO YOU WANT TO STEER?</h3>
-      <p>Hold the device in landscape like a steering wheel — level is straight ahead. Pedals: brake on the left, throttle on the right.<br>Tip: turn on Portrait Orientation Lock so the screen never spins mid-corner.</p>
+      <h3>How do you want to steer?</h3>
+      <p>Hold the device sideways like a steering wheel. Brake on the left, throttle on the right. Turn on Portrait Orientation Lock so the screen never spins mid-corner.</p>
       <div class="tc-choice">
-        <div class="tc-opt" data-m="tilt"><b>TILT TO STEER</b><span>Turn the device like a wheel. Smooth, analog steering — recommended.</span></div>
-        <div class="tc-opt" data-m="buttons"><b>TOUCH BUTTONS</b><span>◀ ▶ buttons on the left. Works anywhere, no motion sensor needed.</span></div>
+        <button class="tc-opt" data-m="tilt"><b>Tilt to steer</b><span>Turn the device like a wheel. Smooth, analog steering — recommended.</span></button>
+        <button class="tc-opt" data-m="buttons"><b>Touch buttons</b><span>◀ ▶ buttons on the left. Works anywhere, no motion sensor needed.</span></button>
       </div>
-      <div class="tc-row" id="tc-assistrow">STEERING ASSIST <span class="tc-feel tc-as" data-a="high">HIGH</span><span class="tc-feel tc-as" data-a="low">LOW</span><span class="tc-feel tc-as" data-a="off">OFF</span></div>
+      <div class="tc-row" id="tc-assistrow">Steering help <button class="tc-feel tc-as" data-a="high">High</button><button class="tc-feel tc-as" data-a="low">Low</button><button class="tc-feel tc-as" data-a="off">Off</button></div>
       <div class="tc-row tc-note" id="tc-assistnote"></div>
-      <div class="tc-row" id="tc-feelrow">STEERING FEEL <span class="tc-feel" data-f="smooth">SMOOTH</span><span class="tc-feel" data-f="balanced">BALANCED</span><span class="tc-feel" data-f="direct">DIRECT</span></div>
-      <div class="tc-row" id="tc-tiltrow">TILT FOR FULL LOCK <input type="range" id="tc-sens" min="10" max="40" step="1"> <span><span id="tc-sensv"></span>°</span></div>
-      <div class="tc-row" id="tc-meterrow">STEERING <div id="tc-meter"><div></div></div></div>
-      <div class="tc-row"><label><input type="checkbox" id="tc-inv"> INVERT TILT</label> &nbsp; <label><input type="checkbox" id="tc-auto"> AUTO-THROTTLE</label></div>
-      <button class="tc-go" id="tc-ok">LET'S RACE</button>`;
+      <div class="tc-row" id="tc-feelrow">Steering feel <button class="tc-feel" data-f="smooth">Smooth</button><button class="tc-feel" data-f="balanced">Balanced</button><button class="tc-feel" data-f="direct">Direct</button></div>
+      <div class="tc-row" id="tc-tiltrow">Tilt for full lock <input type="range" id="tc-sens" min="10" max="40" step="1"> <span><span id="tc-sensv"></span>°</span></div>
+      <div class="tc-row" id="tc-meterrow">Steering <div id="tc-meter"><div></div></div></div>
+      <div class="tc-row"><label><input type="checkbox" id="tc-inv"> Invert tilt</label> &nbsp; <label><input type="checkbox" id="tc-auto"> Automatic throttle</label></div>
+      <button class="tc-go" id="tc-ok">Save and go</button>`;
     document.body.appendChild(s);
     const sel = m => { cfg.mode = m; s.querySelectorAll('.tc-opt').forEach(o => o.classList.toggle('sel', o.dataset.m === m));
       $id('tc-tiltrow').style.display = $id('tc-meterrow').style.display = $id('tc-feelrow').style.display = m === 'tilt' ? 'flex' : 'none'; };

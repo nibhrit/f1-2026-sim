@@ -62,6 +62,9 @@ Runs on the same championship as Season mode, in its own save. See `docs/CAREER_
 circuit, and shows the three corners that cost you most, why, and what to try next.
 With a ghost of your best lap in practice and qualifying. See `docs/DRIVING_COACH.md`.
 
+**Screens** — one design system for every screen, career first on the home page,
+and full keyboard, controller and touch support. See `docs/DESIGN_SYSTEM.md`.
+
 **Presentation** — broadcast-style timing tower with live tyre compounds and
 in-pit tags, sector timing with purple/green/yellow splits, live delta, DRS
 indicator, podium celebrations, and persistent lap records per circuit.

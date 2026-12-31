@@ -422,6 +422,13 @@ function showScreen(name) {
   // menu and the garage; every other screen turns it off
   try { studioSync(name); } catch (e) { /* (before the garage code has loaded) */ }
   if (typeof globeShow === 'function') { try { globeShow(name === 'track'); } catch (e) {} }
+  if (name === 'main' && typeof HOMEUI !== 'undefined') HOMEUI.render();
+  if (name) focusHead(screens[name]);
+}
+// a new screen: the keyboard and a screen reader start from its heading
+function focusHead(s) {
+  const h = s && s.querySelector('h1, h2'); if (!h || (document.activeElement && document.activeElement !== document.body && s.contains(document.activeElement) && document.activeElement.offsetParent)) return;
+  h.tabIndex = -1; try { h.focus({ preventScroll: true }); } catch (e) {}
 }
 
 // ---------- your seat ----------
@@ -446,7 +453,7 @@ function updateMenuDriver() {
   if (card) {
     const hex = '#' + team.color.toString(16).padStart(6, '0');
     card.style.borderColor = hex;
-    card.innerHTML = '<span class="md-sw" style="background:' + hex + '"></span><span class="md-name">' + d.name + '</span><span class="md-team">' + team.name + '</span><span class="md-change">CHANGE &rsaquo;</span>';
+    card.innerHTML = '<span class="md-sw" style="background:' + hex + '"></span><span class="md-name">' + d.name + '</span><span class="md-team">' + team.name + '</span><span class="md-change">Change</span>';
   }
   document.title = 'Outlap — Grand Prix racing';
 }
@@ -532,22 +539,22 @@ function teamPreview(teamKey) {
 function selectTeam(teamKey) {
   document.querySelectorAll('.team-card').forEach(c => c.classList.toggle('sel', c.dataset.team === teamKey));
   const t = TEAMS[teamKey], order = teamOrder(), rank = order.indexOf(teamKey) + 1;
-  $('team-name').textContent = t.name.toUpperCase(); $('team-name').style.color = hexOf(t.color === 0x16255e ? 0x3671c6 : t.color);
-  $('team-rank').textContent = 'CAR #' + rank + ' OF ' + order.length;
+  $('team-name').textContent = t.name;
+  $('team-rank').textContent = ordinal(rank) + ' fastest car of ' + order.length;
   const top = TEAM_PACE[order[0]], bot = TEAM_PACE[order[order.length - 1]];
   $('team-pacefill').style.width = Math.round(20 + 80 * ((TEAM_PACE[teamKey] - bot) / Math.max(1e-6, top - bot))) + '%';
   const box = $('driver-cards'); box.innerHTML = '';
   DRIVERS.filter(d => d.team === teamKey).forEach(d => {
-    const card = document.createElement('div');
+    const card = document.createElement('button');
     card.className = 'drv-card' + (d.player ? ' me' : '');
     const cv = document.createElement('canvas'); cv.width = 144; cv.height = 144; helmetAvatar(cv, d);
     const wet = (typeof WET_SKILL !== 'undefined' && WET_SKILL[d.id] != null) ? WET_SKILL[d.id] : 0.9;
     card.appendChild(cv);
     const info = document.createElement('div'); info.style.flex = '1';
     info.innerHTML = '<div class="dc-name">' + d.name + '</div><div class="dc-code">' + d.id + '</div>'
-      + '<div class="dc-stat">RACECRAFT</div><div class="dc-bar"><div style="width:' + Math.round(d.skill * 100) + '%"></div></div>'
-      + '<div class="dc-stat">IN THE WET</div><div class="dc-bar"><div style="width:' + Math.round(wet * 100) + '%"></div></div>'
-      + '<div class="dc-pick">' + (d.player ? 'YOUR SEAT' : 'RACE AS ' + d.id + ' &rsaquo;') + '</div>';
+      + '<div class="dc-stat">Racecraft</div><div class="dc-bar"><div style="width:' + Math.round(d.skill * 100) + '%"></div></div>'
+      + '<div class="dc-stat">In the wet</div><div class="dc-bar"><div style="width:' + Math.round(wet * 100) + '%"></div></div>'
+      + '<div class="dc-pick">' + (d.player ? 'Your seat' : 'Race as ' + d.name.split(' ').pop()) + '</div>';
     card.appendChild(info);
     card.addEventListener('click', () => { setPlayerDriver(d.id); showScreen('main'); });
     box.appendChild(card);
@@ -558,9 +565,9 @@ function openTeamSelect() {
   const grid = $('team-grid'); grid.innerHTML = '';
   teamOrder().forEach((key, i) => {
     const t = TEAMS[key];
-    const c = document.createElement('div'); c.className = 'team-card'; c.dataset.team = key;
+    const c = document.createElement('button'); c.className = 'team-card'; c.dataset.team = key;
     c.style.background = 'linear-gradient(115deg,' + hexOf(t.color) + ' 0%,' + hexOf(t.color) + ' 55%,' + hexOf(t.accent) + ' 140%)';
-    c.innerHTML = '<span class="tc-stripe" style="background:' + hexOf(t.accent) + '"></span><span class="tc-rank">#' + (i + 1) + '</span><span class="tc-name">' + t.name.toUpperCase() + '</span>';
+    c.innerHTML = '<span class="tc-stripe" style="background:' + hexOf(t.accent) + '"></span><span class="tc-rank">#' + (i + 1) + '</span><span class="tc-name">' + t.name + '</span>';
     // light liveries need dark text
     const lum = ((t.color >> 16) * 0.3 + ((t.color >> 8) & 255) * 0.59 + (t.color & 255) * 0.11);
     if (lum > 170) c.style.color = '#111';
@@ -595,7 +602,11 @@ window.addEventListener('keydown', e => {
     const z = MAP_ZOOMS[G.mapZoom];
     showBanner(z === 1 ? 'MAP: FULL CIRCUIT' : 'MAP ZOOM ' + z + '×', 1.2, '#6fa0ff');
   }
-  if (e.code === 'Escape') { if (HAS_COACH && !screens.coach.classList.contains('hidden')) COACHUI.goBack(); else togglePause(); }
+  if (e.code === 'Escape') {
+    if (HAS_COACH && !screens.coach.classList.contains('hidden')) COACHUI.goBack();
+    else if (G.state === 'driving' || G.state === 'paused') togglePause();
+    else { const s = Object.keys(screens).find(k => k !== 'garage' && !screens[k].classList.contains('hidden')), b = s && s !== 'main' && screens[s].querySelector('.back-link'); if (b) b.click(); }
+  }
   if (e.code === 'KeyC' && G.state === 'driving') {
     G.camMode = (G.camMode+1)%4;
     const names = ['CHASE CAM','COCKPIT CAM','ONBOARD (T-CAM)','BROADCAST CAM'];
@@ -651,7 +662,13 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Space' && G.player && G.player.pitState === 'stopped' && G.pitGame && !G.pitGame.done) {
     pitGameKey();
   }
-  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) e.preventDefault();
+  // (2.2) only while driving: in the menus Space presses a button and the
+  // arrows move between them, or move a slider
+  if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code)) {
+    const P = window.OUTLAP_PAD, slider = e.target && e.target.type === 'range', dir = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.code];
+    if (G.state === 'driving') e.preventDefault();
+    else if (dir && P && P.nav && !GR.on && !(slider && (dir === 'left' || dir === 'right'))) { e.preventDefault(); P.nav(dir); }
+  }
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 window.addEventListener('pointerdown', () => { AUDIO.init(); AUDIO.musicStart(); });
@@ -765,8 +782,8 @@ document.querySelectorAll('#screen-main .btn[data-mode]').forEach(b => {
     if (m === 'season') { openSeason(); return; }
     G.weekend = (m === 'gp');
     G.mode = G.weekend ? 'practice' : m;
-    const label = G.weekend ? 'GRAND PRIX WEEKEND' : m.toUpperCase();
-    $('track-mode-label').textContent = label + ' — 2026 SEASON — 24 ROUNDS · AI ' + diffText(racePrefs.difficulty).toUpperCase();
+    const label = G.weekend ? 'Full weekend: practice, qualifying, race' : ({ practice: 'Practice', qualify: 'Qualifying', race: 'Race' })[m] || m;
+    $('track-mode-label').textContent = label + '. AI level ' + diffText(racePrefs.difficulty).replace(' · ', ', ') + '.';
     refreshRecordLabels();
     showScreen('track');
   });
@@ -888,7 +905,7 @@ function applyRacePrefs() { G.difficulty = racePrefs.difficulty; G.raceDist = ra
 function syncDiffUI() {
   [['diff-slider', 'diff-label'], ['st-diff', 'st-diff-label'], ['pause-diff', 'pause-diff-label']].forEach(([sid, lid]) => {
     const sl = document.getElementById(sid), lb = document.getElementById(lid);
-    if (sl) sl.value = racePrefs.difficulty;
+    if (sl) { sl.value = racePrefs.difficulty; sl.setAttribute('aria-valuetext', diffText(racePrefs.difficulty)); }
     if (lb) lb.textContent = diffText(racePrefs.difficulty);
   });
   syncPauseAiNote();
@@ -953,7 +970,7 @@ function syncDistButtons() {
   });
 }
 document.querySelectorAll('.back-link').forEach(b => {
-  b.addEventListener('click', () => showScreen(b.dataset.back));
+  if (b.dataset.back) b.addEventListener('click', () => showScreen(b.dataset.back));   // (the others have their own way back)
 });
 
 // ---------- persistent track records (lap-record per circuit) ----------
@@ -988,13 +1005,13 @@ function refreshRecordLabels() {
 // track cards
 const trackGrid = $('track-grid');
 TRACKS.forEach(def => {
-  const card = document.createElement('div');
+  const card = document.createElement('button');
   card.className = 'track-card';
   const cv = document.createElement('canvas');
   cv.width = 120; cv.height = 78;
   card.appendChild(cv);
   const round = document.createElement('div');
-  round.className = 't-round'; round.textContent = 'ROUND ' + def.round;
+  round.className = 't-round'; round.textContent = 'Round ' + def.round;
   card.appendChild(round);
   const nm = document.createElement('div');
   nm.className = 't-name'; nm.textContent = def.name;
@@ -1004,7 +1021,7 @@ TRACKS.forEach(def => {
   card.appendChild(cn);
   const rec = document.createElement('div');
   rec.className = 't-len';
-  rec.style.color = '#a640ff';
+  rec.classList.add("r-fl");
   recordEls[def.id] = rec;
   card.appendChild(rec);
   // draw layout
@@ -1014,7 +1031,7 @@ TRACKS.forEach(def => {
   pts.forEach(p=>{minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minZ=Math.min(minZ,p.z);maxZ=Math.max(maxZ,p.z);});
   const sc=Math.min(108/(maxX-minX),66/(maxZ-minZ));
   const ox=(120-(maxX-minX)*sc)/2, oz=(78-(maxZ-minZ)*sc)/2;
-  ctx.strokeStyle='#7fa8e8'; ctx.lineWidth=2; ctx.lineJoin='round';
+  ctx.strokeStyle='#e4e8ed'; ctx.lineWidth=2; ctx.lineJoin='round';
   ctx.beginPath();
   pts.forEach((p,i)=>{
     const x=ox+(p.x-minX)*sc, y=oz+(p.z-minZ)*sc;
@@ -1036,8 +1053,9 @@ function selectTrack(def) {
     G.gpGrid = null;
     startSession();
   } else if (G.mode === 'race') {
-    $('raceopts-track-label').textContent = def.gp.toUpperCase() + ' — ' + def.name.toUpperCase();
+    $('raceopts-track-label').textContent = def.gp + ', ' + def.name;
     syncDistButtons(); // label the buttons with this circuit's lap counts
+    { const t = $('ro-track'); if (t && typeof HOMEUI !== 'undefined') t.innerHTML = HOMEUI.trackSVG(def, 420, 320); }
     showScreen('raceopts');
   } else {
     startSession();
@@ -1061,7 +1079,7 @@ function buildOpponentGrid() {
   const grid = $('opp-grid');
   grid.innerHTML = '';
   DRIVERS.filter(d => !d.player).forEach(d => {
-    const card = document.createElement('div');
+    const card = document.createElement('button');
     card.className = 'opp-card';
     const sw = document.createElement('div');
     sw.className = 'opp-swatch';
@@ -1118,7 +1136,8 @@ function togglePause() {
     // during a GP practice, offer to move on to qualifying
     const showNext = G.weekend && G.mode === 'practice';
     $('btn-next2').classList.toggle('hidden', !showNext);
-    if (showNext) $('btn-next2').textContent = 'Go to Qualifying';
+    if (showNext) $('btn-next2').textContent = 'Go to qualifying';
+    weekendSteps('pause-steps');
     // during GP qualifying, offer to skip straight to the race
     const showSkipQ = G.weekend && G.mode === 'qualify';
     $('btn-skipq').classList.toggle('hidden', !showSkipQ);
@@ -2152,6 +2171,14 @@ function refreshTyrePicker() {
   $('tp-pit2-label').classList.toggle('hidden', !showPit2);
   $('tp-pit2-row').classList.toggle('hidden', !showPit2);
 }
+// before a race: who starts where, two by two, with you picked out
+function gridList(race) {
+  const el = $('tp-grid'); if (!el) return;
+  const cars = race && G.cars && G.cars.length > 2 ? G.cars.slice().sort((a, b) => (b.phys.totalDist || 0) - (a.phys.totalDist || 0)) : null;
+  el.classList.toggle('hidden', !cars); if (!cars) { el.innerHTML = ''; return; }
+  const at = cars.indexOf(G.player) + 1;
+  el.innerHTML = '<p>You start P' + at + ' of ' + cars.length + '</p><ol>' + cars.map((c, i) => '<li class="' + (c === G.player ? 'me' : '') + '"><b>' + (i + 1) + '</b><i style="background:' + hexOf(TEAMS[c.driver.team].color) + '"></i>' + psEsc(tagOf(c.driver.id)) + '</li>').join('') + '</ol>';
+}
 const TYRE_ORDER = ['soft','medium','hard','inter','wet'];
 document.querySelectorAll('#tp-start-row .tyre-btn').forEach(b => {
   b.addEventListener('click', () => {
@@ -2215,9 +2242,11 @@ function showTyrePicker(mode) {
   $('tp-strat-row').classList.toggle('hidden', !race);
   $('tp-rec').classList.toggle('hidden', !race);
 
-  $('tp-title-text').textContent = tpMode === 'pit' ? 'Pit Stop — Choose Tyre' : 'Select Tyres';
-  if (tpMode === 'pit') $('tp-start-label').textContent = 'FITTING';
-  else $('tp-start-label').textContent = 'STARTING TYRE';
+  $('tp-title-text').textContent = tpMode === 'pit' ? 'Pit stop: choose a tyre' : race ? 'Starting grid' : 'Choose your tyres';
+  gridList(race);
+  $('tp-confirm').textContent = tpMode === 'pit' ? 'Call the stop' : race ? 'To the grid' : 'Start qualifying';
+  if (tpMode === 'pit') $('tp-start-label').textContent = 'Tyre to fit';
+  else $('tp-start-label').textContent = 'Starting tyre';
 
   const mustDiffer = race && G.raceLaps > 20 && !wet;
   if (mustDiffer && tpPit === tpStart) tpPit = TYRE_ORDER.find(n => n !== tpStart);
@@ -2226,6 +2255,7 @@ function showTyrePicker(mode) {
   refreshTyrePicker();
   tyrePicker.classList.remove('hidden');
   G.state = 'tyrepick';
+  { const h = $('tp-title-text'); h.tabIndex = -1; try { h.focus({ preventScroll: true }); } catch (e) {} }
 }
 
 document.querySelectorAll('#tp-strat-row [data-stops]').forEach(b => {
@@ -2611,7 +2641,7 @@ function endQualify() {
       pos:i+1, name:r.name, team:r.team, me:r.me,
       val: (r.time >= 9999 ? 'NO TIME' : (i===0 ? fmtTime(r.time) : '+'+(r.time-rows[0].time).toFixed(3)))
         + (r.time < 9999 && r.tyre ? tyreTag(r.tyre) : ''),
-    })), G.weekend ? 'Start Race' : null);
+    })), G.weekend ? 'Start race' : null);
 }
 
 // skip qualifying: AI grid from simulated times. BUILD 130: you go where your
@@ -2637,7 +2667,7 @@ function skipQualify() {
     rows.map((r,i)=>({
       pos:i+1, name:r.name, team:r.team, me:r.me,
       val: r.me ? 'SKIPPED · est. ' + (est ? fmtTime(est) : '—') : fmtTime(r.time) + (r.tyre ? tyreTag(r.tyre) : ''),
-    })), 'Start Race');
+    })), 'Start race');
 }
 
 $('btn-recover').addEventListener('click', () => {
@@ -3129,7 +3159,7 @@ function projApply(pr) {
   const b = $('btn-endrace'); if (!b) return;
   let armed = 0;
   b.addEventListener('click', () => {
-    if (Date.now() - armed > 3000) { armed = Date.now(); b.textContent = 'Tap again to end the race'; setTimeout(() => { b.textContent = 'End Race Now — Take the Result'; }, 3000); return; }
+    if (Date.now() - armed > 3000) { armed = Date.now(); b.textContent = 'Tap again to end the race'; setTimeout(() => { b.innerHTML = 'End race now<small>Take the projected result</small>'; }, 3000); return; }
     armed = 0; endRaceNow();
   });
 })();
@@ -3279,7 +3309,7 @@ function endRace() {
     if (G.seasonData.round >= TRACKS.length) archiveSeason(G.seasonData);   // season over: into the archive
     clearRaceSnapshot();
     nextLabel = 'Standings';
-    if (CR.on) { careerAfterRace(kept); nextLabel = 'Career Home'; }
+    if (CR.on) { careerAfterRace(kept); nextLabel = 'Career home'; }
   }
   // Time gap for cars that never took the flag. They have no finishTime, so
   // work one out from how far behind they actually were and the pace they were
@@ -3292,7 +3322,7 @@ function endRace() {
       pos:i+1, name:r.driver.name, team:r.driver.team, me:!!r.driver.player,
       val: (i === 0 && k.status === 'run' ? fmtTime(k.corrected) : k.text)
          + (r.stewPen ? ' (incl. +' + r.stewPen + 's PEN)' : '')
-         + (r === flCar ? ' · <span style="color:#a640ff">FL</span>' : ''),
+         + (r === flCar ? ' · <span class="r-fl">FL</span>' : ''),
     };
   });
   // (BUILD 130) a result played out by the projection says so
@@ -3312,7 +3342,7 @@ function endRace() {
     // prominent finish position headline for off-podium results
     $('results-title').textContent = projLap
       ? 'Projected P' + myPos + ' (race ended on lap ' + projLap + ')'
-      : 'You finished P' + myPos + ' — Race Results';
+      : 'You finished P' + myPos;
   }
 }
 
@@ -3325,11 +3355,15 @@ function showPodium(pos) {
   const posEl = $('podium-pos');
   posEl.textContent = 'P' + pos;
   posEl.className = 'p' + pos;
-  $('podium-name').textContent = me.name.toUpperCase();
+  $('podium-name').textContent = me.name;
   $('podium-sub').textContent = pos === 1
-    ? 'RACE WINNER — ' + G.trackDef.gp.toUpperCase()
-    : 'P' + pos + ' — PODIUM FINISH';
+    ? 'Winner of the ' + G.trackDef.gp
+    : (pos === 2 ? 'Second' : 'Third') + ' in the ' + G.trackDef.gp;
+  { const el = $('podium-three'), pr = G.pendingResults;
+    if (el) el.innerHTML = pr ? pr.rows.slice(0, 3).map((x, i) => '<li class="' + (x.me ? 'me' : '') + '"><b>' + (i + 1) + '</b>' + teamSwatch(x.team) + '<span>' + psEsc(x.name) + '</span></li>').join('') : ''; }
   showScreen(null);
+  // your car on its turntable behind the podium (not on phones: two 3D scenes is a lot to ask)
+  if (!document.body.classList.contains('touch')) { try { studioSync('podium'); } catch (e) {} }
   $('podium-screen').classList.remove('hidden');
   if (!REDUCED_MOTION) startConfetti();
   playFanfare(pos);
@@ -3428,9 +3462,11 @@ function showResults(title, rows, nextLabel) {
   G.state = 'results';
   hud.classList.remove('active');
   AUDIO.musicDuck(false); // session over — music returns
-  $('results-title').textContent = title.split(' — ')[0] + ' Results';
-  $('results-sub').textContent = title.split(' — ')[1] || '';
+  const t0 = title.split(' — ')[0], est = /ESTIMATED/.test(t0);
+  $('results-title').textContent = t0.replace(/ \(.*\)/, '') + ' results';
+  $('results-sub').textContent = (title.split(' — ')[1] || '') + (est ? '. You skipped the session, so your time is an estimate.' : '');
   { const pc = $('results-pace'); if (pc) pc.textContent = paceCheckText(); }
+  weekendSteps('results-steps', true); resultsMe(rows);
   renderChampNews();
   { const el = $('results-career'); if (el) { const h = CR.on && G.mode === 'race' ? CAREERUI.raceHTML() : ''; el.innerHTML = h; el.classList.toggle('hidden', !h); screens.results.classList.toggle('with-career', !!h); } }
   // a counted season race can't be run again: that would score the round twice
@@ -3455,6 +3491,30 @@ function showResults(title, rows, nextLabel) {
     nextBtn.classList.add('hidden');
   }
   showScreen('results');
+  showMyRow(tbl);
+}
+// your own row is always in view when a table opens
+function showMyRow(tbl) { const me = tbl && tbl.querySelector('.res-row.me'); tbl.scrollTop = 0; if (me && me.offsetTop + me.offsetHeight > tbl.clientHeight) tbl.scrollTop = me.offsetTop - tbl.clientHeight / 2; }
+// where you are in the weekend: practice, qualifying, race, championship
+function weekendSteps(id, done) {
+  const el = $(id); if (!el) return;
+  el.classList.toggle('hidden', !G.weekend); if (!G.weekend) { el.innerHTML = ''; return; }
+  const S = [['practice', 'Practice'], ['qualify', 'Qualifying'], ['race', 'Race']], at = S.findIndex(s => s[0] === G.mode) + (done ? 1 : 0);
+  if (G.seasonActive) S.push(['table', CR.on ? 'Career' : 'Championship']);
+  el.innerHTML = S.map((s, i) => '<li class="' + (i < at ? 'done' : i === at ? 'now' : '') + '"' + (i === at ? ' aria-current="step"' : '') + '>' + s[1] + (i < at ? '<span class="sr"> (done)</span>' : '') + '</li>').join('');
+}
+// the numbers about you, beside the classification
+function resultsMe(rows) {
+  const el = $('results-me'), p = G.player; if (!el) return;
+  const at = rows.findIndex(r => r.me), out = [], f = (l, v, x) => out.push('<div><span>' + l + '</span><b>' + v + '</b>' + (x ? '<small>' + x + '</small>' : '') + '</div>');
+  if (at >= 0) {
+    f(G.mode === 'race' ? 'Finished' : 'Position', 'P' + (at + 1));
+    const g = G.mode === 'race' && G.weekend && G.gpGrid ? G.gpGrid.indexOf(playerDriver().id) + 1 : 0;
+    if (g > 0) { const d = g - at - 1; f('Started', 'P' + g, d ? (d > 0 ? 'gained ' + d : 'lost ' + -d) : 'held position'); }
+    if (G.mode === 'race' && G.seasonActive) f('Points', at < SEASON_POINTS.length ? SEASON_POINTS[at] : 0, (G.seasonData.points[playerDriver().id] || 0) + ' this season');
+    if (p && p.bestLap) f('Your best lap', fmtTime(p.bestLap));
+  }
+  el.innerHTML = out.join(''); el.classList.toggle('hidden', !out.length);
 }
 
 // (BUILD 132) a title decided in this race: the moment, on the results screen
@@ -3969,7 +4029,7 @@ function renderStandingsTable() {
         const winner = DRIVERS.find(d => d.id === h.winnerId);
         if (winner) sw = teamSwatch(winner.team);
         val = 'W: ' + tagOf(h.winnerId) + ' · You: P' + h.playerPos
-          + (h.flId ? ' · <span style="color:#a640ff">FL ' + tagOf(h.flId) + '</span>' : '');
+          + (h.flId ? ' · <span class="r-fl">FL ' + tagOf(h.flId) + '</span>' : '');
       } else if (isNext) {
         val = 'NEXT →';
       } else {
@@ -3996,9 +4056,9 @@ function renderStandingsTable() {
 function setStandingsView(view) {
   standingsView = view;
   [['st-view-drivers','drivers'],['st-view-teams','teams'],['st-view-calendar','calendar']].forEach(([id,v]) => {
-    $(id).classList.toggle('selected', v === view);
+    $(id).classList.toggle('selected', v === view); $(id).setAttribute('aria-pressed', v === view);
   });
-  renderStandingsTable();
+  renderStandingsTable(); showMyRow($('standings-table'));
 }
 $('st-view-drivers').addEventListener('click', () => setStandingsView('drivers'));
 $('st-view-teams').addEventListener('click', () => setStandingsView('teams'));
@@ -4009,9 +4069,9 @@ function showStandings() {
   if (!sd.history) sd.history = [];
   const done = sd.round >= TRACKS.length || !TRACKS[sd.round];
   const order = DRIVERS.slice().sort((a,b) => (sd.points[b.id]||0) - (sd.points[a.id]||0));
-  $('standings-sub').textContent = seasonTitle(sd) + ' · ' + (done
-    ? 'SEASON COMPLETE — Champion: ' + driverById(order[0].id).name
-    : 'After Round ' + sd.round + ' of ' + TRACKS.length + ' — Next: ' + TRACKS[sd.round].gp);
+  $('standings-sub').textContent = (CR.on && CM.state.season ? 'Career season ' + CM.state.season.index : seasonTitle(sd)) + ' · ' + (done
+    ? 'Season complete. Champion: ' + driverById(order[0].id).name
+    : 'After round ' + sd.round + ' of ' + TRACKS.length);
   // (BUILD 132) champions decided, or who can settle it next time out
   {
     const el = $('standings-title'), cl = sd.clinch || {}, parts = [];
@@ -4022,11 +4082,13 @@ function showStandings() {
     if (el) el.innerHTML = parts.map(p => '<div>' + psEsc(p) + '</div>').join('');
   }
   setStandingsView('drivers'); // default view is always Drivers
+  if (!done) $('btn-nextround').innerHTML = 'Next round<small>' + psEsc(TRACKS[sd.round].gp) + ', ' + (sd.round + 1) + ' of ' + TRACKS.length + '</small>';
   $('btn-nextround').classList.toggle('hidden', done);
   $('btn-newseason').classList.toggle('hidden', CR.on);
   { const b = $('btn-career-home'); if (b) b.classList.toggle('hidden', !CR.on); }
   hud.classList.remove('active');
   showScreen('standings');
+  showMyRow($('standings-table'));
 }
 $('btn-nextround').addEventListener('click', startSeasonRound);
 $('btn-newseason').addEventListener('click', () => {
@@ -4046,9 +4108,13 @@ $('btn-standings-menu').addEventListener('click', backToMenu);
 const CM = HAS_CAREER ? new CAREER.CareerManager(CAREER.makeEnv({ TEAMS, TEAM_PACE, DRIVERS, TRACKS, carPace }), (() => { try { return window.localStorage; } catch (e) { return null; } })()) : null;
 function careerPrefs() { if (CM && CM.state) { CM.state.settings.difficulty = racePrefs.difficulty; CM.state.settings.raceDist = racePrefs.raceDist; careerSave(); } }
 function careerSave() { const ok = CM.save(); CR.warn = ok ? '' : CM.saveError; return ok; }
-function careerSeat() {
+function careerCar() {
   const st = CM.state, id = st.season ? st.season.seat : st.contract.seat, seat = DRIVERS.find(d => d.id === id), p = st.profile;
-  CR.me = Object.assign(Object.create(seat), { name: p.name, code: p.code, number: p.number, careerId: st.id });
+  return seat && Object.assign(Object.create(seat), { name: p.name, code: p.code, number: p.number, careerId: st.id });
+}
+function careerSeat() {
+  const st = CM.state, id = st.season ? st.season.seat : st.contract.seat;
+  CR.me = careerCar();
   CR.re = new RegExp('\\b' + id + '\\b', 'g');
   setPlayerDriver(id, true);
 }
@@ -4147,10 +4213,35 @@ if (CM) {
     standings: () => { enterCareer(); showStandings(); }, past: () => showPastSeasons('career'), menu: backToMenu, save: careerSave, hud: () => hud.classList.remove('active') });
 }
 
+// ---------- home screen (2.2: homeui.js) ----------
+// Plain facts for the dashboard. The career is read from its own save slot
+// without stepping into it, so free play stays exactly as it was.
+function homeCareer() {
+  if (!CM || !CM.state) return null;
+  const st = CM.state, s = st.season, p = st.profile, key = (s || st.contract).team, T = TEAMS[key], sd = s ? readSlot(CAREER.SEASON_KEY) : null, N = TRACKS.length;
+  const ok = !s || !!(sd && sd.num === s.num && Array.isArray(sd.rounds) && sd.rounds.length === sd.round);
+  let v = null; if (s && ok) { try { v = CM.sync(sd); } catch (e) {} }
+  const L = v ? v.ledger : [], done = ok && s ? sd.round : 0, nx = TRACKS[done], h = st.history[st.history.length - 1], c = new THREE.Color(T.color);
+  const sess = ok && sd ? sd.session : null;
+  return { name: p.name, number: p.number, teamName: T.name, color: hexOf(T.color), onColor: 0.299 * c.r + 0.587 * c.g + 0.114 * c.b > 0.55 ? '#0a0b0d' : '#fff',
+    phase: st.phase, season: CM.index, reviewed: h ? h.index : 0, champ: !!(h && h.champ), finalPos: h ? h.pos : 0, wins: h ? h.stats.wins : 0, podiums: h ? h.stats.podiums : 0, rep: st.rep, total: N, cars: DRIVERS.length,
+    pos: st.phase === 'review' ? h.pos : v && v.stats.starts ? v.stats.champPos : 0, pts: st.phase === 'review' ? h.stats.pts : v ? v.stats.pts : 0, rounds: L,
+    next: nx ? { gp: nx.gp, name: nx.name, round: done + 1, points: nx.points } : null,
+    what: st.phase === 'review' ? 'Season review and contract' : !ok ? 'This season\'s file needs attention' : sess === 'race' ? 'Back to the race' : sess === 'qualify' ? 'Back to qualifying' : sess === 'practice' ? 'Back to practice' : st.phase === 'ready' ? 'Start season ' + CM.index : 'Start the ' + (nx ? nx.gp.replace(/ GP$/, '') + ' ' : '') + 'weekend' };
+}
+function homeSeason() {
+  const sd = readSlot(FREE_SEASON); if (!sd || typeof sd.round !== 'number' || !(sd.round > 0 || sd.session)) return null;
+  const order = DRIVERS.slice().sort((a, b) => ((sd.points || {})[b.id] || 0) - ((sd.points || {})[a.id] || 0));
+  return { title: sd.name || 'Season ' + (sd.num || 1), done: sd.round >= TRACKS.length, round: Math.min(sd.round + 1, TRACKS.length), total: TRACKS.length, pos: sd.round > 0 ? order.findIndex(d => d.id === sd.playerId) + 1 : 0 };
+}
+if (typeof HOMEUI !== 'undefined') HOMEUI.init({ career: homeCareer, season: homeSeason, go: careerContinue, newCareer: () => CAREERUI.newCareer(), oldCareers: () => (CM ? CM.oldCareers().length : 0),
+  records: () => ({ laps: Object.keys(loadRecords()).length, total: TRACKS.length, seasons: psAll().length }),
+  settingsLine: () => 'AI ' + diffText(racePrefs.difficulty).replace(' · ', ' ') + ', ' + racePrefs.raceDist + ' races' });
+
 // ---------- Past Seasons screen (BUILD 132) ----------
 // Seasons list -> one season (rounds, drivers, constructors, rename) -> one
 // round (qualifying / race). The season you're racing shows too, live.
-const PS = { view: 'list', num: null, round: null, tab: 'rounds', rtab: 'race', from: 'main' };
+const PS = { view: 'list', home: 'seasons', num: null, round: null, tab: 'rounds', rtab: 'race', from: 'main' };
 function psEsc(x) { return String(x == null ? '' : x).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 // every season: the archive, plus the one being raced if it isn't in there yet
 function psAll() {
@@ -4183,7 +4274,7 @@ function psTabs(list, cur, on) {
   });
 }
 function psRow(html, onClick, cls) {
-  const div = document.createElement('div');
+  const div = document.createElement(onClick ? 'button' : 'div');
   div.className = 'res-row' + (onClick ? ' click' : '') + (cls ? ' ' + cls : '');
   div.innerHTML = html;
   if (onClick) div.addEventListener('click', onClick);
@@ -4194,15 +4285,17 @@ function psRender() {
   const body = $('ps-body'); body.innerHTML = ''; $('ps-foot').textContent = '';
   const all = psAll();
   if (PS.view === 'list') {
-    $('ps-head').textContent = 'Past Seasons';
-    $('ps-sub').textContent = all.length ? 'Tap a season for every round\'s qualifying and race' : '';
-    $('ps-tabs').innerHTML = '';
+    $('ps-head').textContent = 'Records and statistics';
+    psTabs([['seasons', 'Seasons'], ['totals', 'Totals'], ['laps', 'Lap records']], PS.home, k => { PS.home = k; psRender(); });
+    $('ps-sub').textContent = PS.home === 'laps' ? 'Your quickest lap at each circuit, any mode' : PS.home === 'totals' ? 'Every season on this device' : all.length ? 'Open a season for every round\'s qualifying and race' : '';
+    if (PS.home === 'laps') { psLaps(); return; }
+    if (PS.home === 'totals') { psTotals(all); return; }
     if (!all.length) { body.innerHTML = '<div class="ps-empty">No seasons yet. Finish a round in Season mode and it will be kept here — qualifying and race, every round.</div>'; return; }
     all.forEach(x => {
       PS.ctx = x;
       const o = seasonOrders(x), champ = o.drivers[0], myPos = o.drivers.findIndex(d => d.id === x.playerId) + 1;
       const lead = x.done ? 'Champion ' : 'Leader ';
-      psRow('<span class="r-name">' + psEsc(seasonTitle(x)) + ' &nbsp;' + psStatus(x) + (x.careerId ? ' <span class="ps-st ps-car">CAREER</span>' : '') + '<br><span style="font-size:12px;color:#8fa3c8;font-weight:400">'
+      psRow('<span class="r-name">' + psEsc(seasonTitle(x)) + ' &nbsp;' + psStatus(x) + (x.careerId ? ' <span class="ps-st ps-car">CAREER</span>' : '') + '<br><span class="r-more">'
         + lead + psEsc(psDriverName(champ.id)) + ' · Constructors: ' + psEsc(TEAMS[o.teams[0].key] ? TEAMS[o.teams[0].key].name : '') + '</span></span>'
         + '<span class="r-time">You (' + psEsc(x.playerName || '') + '): P' + (myPos || '-') + ' · ' + ((x.points || {})[x.playerId] || 0) + ' pts</span>',
         () => { PS.view = 'season'; PS.num = x.num; PS.tab = 'rounds'; psRender(); });
@@ -4226,7 +4319,7 @@ function psRender() {
         const meR = r ? r.race.find(e => e.me) : null, meQ = r && r.quali ? r.quali.find(e => e.me) : null;
         const winId = win ? win.id : h.winnerId;
         psRow('<span class="r-pos">' + (i + 1) + '</span>' + psSw(psTeamOf(winId))
-          + '<span class="r-name">' + psEsc(def.gp) + '<br><span style="font-size:12px;color:#8fa3c8;font-weight:400">Winner ' + psEsc(psDriverName(winId))
+          + '<span class="r-name">' + psEsc(def.gp) + '<br><span class="r-more">Winner ' + psEsc(psDriverName(winId))
           + (pole ? ' · Pole ' + psEsc(psDriverName(pole.id)) : '') + (r && r.proj ? ' · projected from lap ' + r.proj : '') + '</span></span>'
           + '<span class="r-time">You: ' + (meQ ? 'Q' + meQ.p + (meQ.est ? '*' : '') + ' → ' : '') + (meR ? (meR.st === 'run' ? 'P' + meR.p : meR.st.toUpperCase()) : (h ? 'P' + h.playerPos : '—')) + '</span>',
           r ? () => { PS.view = 'round'; PS.round = i + 1; PS.rtab = 'race'; psRender(); } : null);
@@ -4264,11 +4357,33 @@ function psRender() {
     if (r.quali.some(q => q.est)) $('ps-foot').textContent = 'Qualifying skipped: your grid slot was estimated from your car and the difficulty';
   } else {
     r.race.forEach(e => psRow('<span class="r-pos">' + e.p + '</span>' + psSw(psTeamOf(e.id, e.t)) + '<span class="r-name">' + psEsc(psDriverName(e.id, e.n)) + (e.me ? ' (YOU)' : '')
-      + (r.fl && r.fl.id === e.id ? ' <span style="color:#a640ff">FL</span>' : '') + '</span>'
+      + (r.fl && r.fl.id === e.id ? ' <span class="r-fl">FL</span>' : '') + '</span>'
       + '<span class="r-time">' + psEsc(e.txt || '') + (e.pen ? ' (incl. +' + e.pen + 's)' : '') + (e.pts ? ' · ' + e.pts + (e.pts === 1 ? ' pt' : ' pts') : '') + '</span>',
       null, e.me ? 'me' : ''));
     if (r.fl) $('ps-foot').textContent = 'Fastest lap: ' + psDriverName(r.fl.id) + ' ' + fmtTime(r.fl.time);
   }
+}
+function psLaps() {
+  const rec = loadRecords(), n = Object.keys(rec).length;
+  TRACKS.forEach(t => psRow('<span class="r-pos">' + t.round + '</span><span class="r-name">' + psEsc(t.name) + ' <small>' + psEsc(t.gp) + '</small></span><span class="r-time">' + (rec[t.id] != null ? fmtTime(rec[t.id]) : 'No lap yet') + '</span>', null, rec[t.id] != null ? '' : 'none'));
+  $('ps-foot').textContent = n + ' of ' + TRACKS.length + ' circuits have a time';
+}
+// your results added up: career, Season mode, and both together
+function psTotals(all) {
+  const T = [0, 1, 2].map(() => ({ races: 0, wins: 0, pod: 0, poles: 0, pts: 0, fl: 0, titles: 0, best: 0 }));
+  all.forEach(x => {
+    const set = [T[0], x.careerId ? T[1] : T[2]], champ = x.done && seasonOrders(x).drivers[0].id === x.playerId;
+    set.forEach(t => { t.pts += (x.points || {})[x.playerId] || 0; if (champ) t.titles++; });
+    const R0 = x.rounds || [];
+    (x.history || []).forEach(h => {
+      const r = R0.find(e => e.round === h.round), me = r && r.race.find(e => e.me), q = r && r.quali && r.quali.find(e => e.me), p = me ? (me.st === 'run' ? me.p : 0) : h.playerPos;
+      set.forEach(t => { t.races++; if (p === 1) t.wins++; if (p >= 1 && p <= 3) t.pod++; if (q && q.p === 1 && !q.est) t.poles++; if (h.flId === x.playerId) t.fl++; if (p && (!t.best || p < t.best)) t.best = p; });
+    });
+  });
+  if (!T[0].races) { $('ps-body').innerHTML = '<div class="ps-empty">Nothing to add up yet. Race a round in a career or in Season mode.</div>'; return; }
+  const L = [['Races', 'races'], ['Wins', 'wins'], ['Podiums', 'pod'], ['Pole positions', 'poles'], ['Fastest laps', 'fl'], ['Points', 'pts'], ['Championships', 'titles'], ['Best finish', 'best']];
+  $('ps-body').innerHTML = '<table class="ps-tot"><thead><tr><th scope="col"><span class="sr">Statistic</span></th><th scope="col">All</th><th scope="col">Career</th><th scope="col">Season mode</th></tr></thead><tbody>'
+    + L.map(([l, k]) => '<tr><th scope="row">' + l + '</th>' + T.map(t => '<td>' + (k === 'best' ? (t.best ? 'P' + t.best : '–') : t[k]) + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
 }
 function psRename(num, name) {
   const a = loadArchive(), e = a.find(x => x.num === num);
@@ -4277,7 +4392,7 @@ function psRename(num, name) {
   if (G.seasonData && G.seasonData.num === num) G.seasonData.name = name || null;
 }
 function showPastSeasons(from) {
-  PS.view = 'list'; PS.from = from || 'main';
+  PS.view = 'list'; PS.home = 'seasons'; PS.from = from || 'main';
   psRender();
   showScreen('seasons');
 }
@@ -4302,7 +4417,7 @@ const GR_VIEWS = {
   rear:    { th: 2.55, ph: 1.20, rad: 7.0, t: [0, 0.60, -0.4] },
   top:     { th: 0.0001, ph: 0.10, rad: 9.0, t: [0, 0.3, 0] },
   cockpit: { th: 3.0, ph: 0.92, rad: 2.3, t: [0, 0.78, 0.35], still: true },
-  home:    { th: 0.95, ph: 1.25, rad: 7.8, t: [0, 0.5, 0] },
+  home:    { th: 0.95, ph: 1.25, rad: 9.4, t: [0, 0.5, 0] },
   wheel:   { th: 1.15, ph: 1.40, rad: 2.0, t: [0.80, 0.36, 1.80], still: true },
 };
 function garageEnv(r) {
@@ -4380,18 +4495,35 @@ function garageTyre(name, quiet) {
 function garageUI() {
   const t = TEAMS[GR.team], d = GR.drv, hex = '#' + t.color.toString(16).padStart(6, '0');
   $('gr-sw').style.background = hex;
-  $('gr-team').textContent = t.name.toUpperCase();
-  const num = (typeof CAR_NUMBERS !== 'undefined' && CAR_NUMBERS[d.id] != null) ? '#' + CAR_NUMBERS[d.id] + '  ' : '';
-  $('gr-driver').innerHTML = num + d.name + (d.player ? '  <b>· YOUR SEAT</b>' : '');
-  const order = teamOrder(), i = order.indexOf(GR.team);
+  $('gr-team').textContent = t.name;
+  const order = teamOrder(), i = order.indexOf(GR.team), me = playerDriver(), top = TEAM_PACE[order[0]], bot = TEAM_PACE[order[order.length - 1]];
+  $('gr-facts').textContent = ordinal(i + 1) + ' fastest car of ' + order.length;
+  $('gr-pacefill').style.width = Math.round(20 + 80 * ((TEAM_PACE[GR.team] - bot) / Math.max(1e-6, top - bot))) + '%';
+  $('gr-best').textContent = 'Best at ' + garageBest(GR.team).map(b => b.name + ' (' + ordinal(b.rank) + ')').join(', ');
+  const no = d.number != null ? d.number : (typeof CAR_NUMBERS !== 'undefined' ? CAR_NUMBERS[d.id] : null), wet = (typeof WET_SKILL !== 'undefined' && WET_SKILL[d.id] != null) ? WET_SKILL[d.id] : 0.9;
+  $('gr-driver').innerHTML = (no != null ? '<span class="gr-no">' + no + '</span>' : '') + '<strong>' + psEsc(d.name) + '</strong>' + (d.id === me.id ? '<b>YOUR SEAT</b>' : '');
+  const bar = (l, v) => '<div><span>' + l + '</span><i><b style="width:' + Math.round(v * 100) + '%"></b></i></div>';
+  $('gr-skill').innerHTML = bar('Racecraft', d.skill) + bar('In the wet', wet);
+  $('gr-race').textContent = d.id === me.id ? 'You race as ' + d.name.split(' ').pop() : 'Race as ' + d.name; $('gr-race').disabled = d.id === me.id;
+  const mate = DRIVERS.find(x => x.team === GR.team && x.id !== d.id);
+  $('gr-mate').textContent = mate ? 'Show ' + mate.name : 'Team-mate';
   $('gr-tname').textContent = (i + 1) + ' / ' + order.length;
+  document.querySelectorAll('#gr-list [data-team]').forEach(b => { const on = b.dataset.team === GR.team; b.classList.toggle('selected', on); b.setAttribute('aria-pressed', on); });
   $('gr-spin').textContent = 'Turntable: ' + (GR.spin ? 'On' : 'Off');
   $('gr-roll').textContent = 'Wheels: ' + ['Still', 'Rolling', 'Flat out'][GR.roll];
   $('gr-drs').textContent = 'DRS: ' + (GR.drs ? 'Open' : 'Closed');
-  $('gr-tyre').textContent = 'Tyres: ' + ({ soft: 'Soft', medium: 'Medium', hard: 'Hard', inter: 'Inter', wet: 'Wet' })[GR.tyre];
-  document.querySelectorAll('#gr-bar [data-gv]').forEach(b => b.classList.toggle('selected', b.dataset.gv === GR.view));
-  const mate = DRIVERS.find(x => x.team === GR.team && x !== d);
-  $('gr-mate').textContent = mate ? 'Driver: ' + mate.id : 'Team-mate';
+  $('gr-tyre').textContent = ({ soft: 'Soft: quickest, wears fastest', medium: 'Medium: the middle ground', hard: 'Hard: slowest, lasts longest', inter: 'Intermediate: damp track', wet: 'Wet: heavy rain' })[GR.tyre];
+  document.querySelectorAll('#gr-bar [data-gt]').forEach(b => { const on = b.dataset.gt === GR.tyre; b.classList.toggle('selected', on); b.setAttribute('aria-pressed', on); });
+  document.querySelectorAll('#gr-bar [data-gv]').forEach(b => { const on = b.dataset.gv === GR.view; b.classList.toggle('selected', on); b.setAttribute('aria-pressed', on); });
+}
+function ordinal(n) { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
+// the circuits where this team's car ranks highest against the others
+const _grBest = {};
+function garageBest(team) {
+  if (_grBest[team]) return _grBest[team];
+  const keys = Object.keys(TEAMS), p = (k, id) => carPace({ id: '', team: k }, id, 0);
+  return (_grBest[team] = TRACKS.map(t => { const mine = p(team, t.id), o = keys.filter(k => p(k, t.id) > mine + 1e-9).length; const next = Math.max(...keys.filter(k => k !== team).map(k => p(k, t.id))); return { name: t.name.replace(/ (International|Intl\.).*$/, ''), rank: o + 1, gap: mine - next }; })
+    .sort((a, b) => a.rank - b.rank || b.gap - a.gap).slice(0, 2));
 }
 function garageView(name, snap) {
   const v = GR_VIEWS[name] || GR_VIEWS.front;
@@ -4457,13 +4589,19 @@ function garageTick(now) {
   GR.cam.lookAt(GR.tgt);
   // home: on a wide screen the menu sits on the left, so the car is drawn
   // shifted to the right half
-  if (GR.mode === 'home' && w > h * 1.3 && !document.body.classList.contains('short')) GR.cam.setViewOffset(w, h, -w * 0.2, 0, w, h);
+  if (GR.mode === 'home' && w > h * 1.3 && !document.body.classList.contains('short')) GR.cam.setViewOffset(w, h, -w * 0.21, h * 0.06, w, h);
+  // phones: the controls take the bottom of the garage, so the car moves up
+  else if (GR.mode === 'garage' && document.body.classList.contains('short')) GR.cam.setViewOffset(w, h, -w * 0.06, h * 0.13, w, h);
+  else if (GR.mode === 'garage') GR.cam.setViewOffset(w, h, 0, h * 0.045, w, h);
   else if (GR.cam.view && GR.cam.view.enabled) GR.cam.clearViewOffset();
   r.render(GR.scene, GR.cam);
 }
+// the car on the home screen: your career car, or your free-play seat
+function homeDriver() { return (!CR.on && CM && CM.state && careerCar()) || playerDriver(); }
+function sameSeat(a, b) { return a === b || !!(a && b && a.id === b.id && a.number === b.number && a.name === b.name); }
 // turn the studio on as the home backdrop, as the garage, or off
 function studioSync(name) {
-  const want = name === 'main' ? 'home' : name === 'garage' ? 'garage' : 'off';
+  const want = name === 'main' || name === 'podium' ? 'home' : name === 'garage' ? 'garage' : 'off';
   if (want === GR.mode) return;
   GR.mode = want;
   const cl = document.body.classList;
@@ -4473,9 +4611,9 @@ function studioSync(name) {
   try {
     if (!GR.r) garageBuild();
     if (want === 'home') {
-      const me = playerDriver();
-      if (!GR.car || GR.team !== me.team || GR.drv !== me) { GR.team = me.team; GR.drv = me; garageLoadCar(); }
-      GR.spin = true; GR.roll = 0; GR.drs = false;
+      const me = homeDriver();
+      if (!GR.car || GR.team !== me.team || !sameSeat(GR.drv, me)) { GR.team = me.team; GR.drv = me; garageLoadCar(); }
+      GR.spin = !REDUCED_MOTION; GR.roll = 0; GR.drs = false;
       garageView('home', true);
     }
   } catch (e) { GR.mode = 'off'; cl.remove('studio', 'studio-garage'); GR.live = false; return; }
@@ -4484,7 +4622,7 @@ function studioSync(name) {
 function openGarage() {
   try { if (!GR.r) garageBuild(); } catch (e) { return; }
   const me = playerDriver();
-  GR.spin = true; GR.roll = 0; GR.drs = false;
+  GR.spin = !REDUCED_MOTION; GR.roll = 0; GR.drs = false;
   if (!GR.car || GR.team !== me.team || GR.drv !== me) { GR.team = me.team; GR.drv = me; try { garageLoadCar(); } catch (e) { return; } }
   showScreen('garage'); GR.on = true;
   garageView('front');                       // eases over from the home shot
@@ -4506,10 +4644,18 @@ $('btn-garage').addEventListener('click', openGarage);
 // the rest of the script has run; a failure here must never stop the game)
 setTimeout(() => { try { if (!screens.main.classList.contains('hidden')) studioSync('main'); } catch (e) {} }, 0);
 $('gr-back').addEventListener('click', closeGarage);
+teamOrder().forEach(k => {
+  const b = document.createElement('button'); b.className = 'gr-row'; b.dataset.team = k;
+  b.innerHTML = '<i style="background:' + hexOf(TEAMS[k].color) + '"></i>' + TEAMS[k].name;
+  b.addEventListener('click', () => { if (k !== GR.team) { GR.team = k; garageTeam(0); } });
+  $('gr-list').appendChild(b);
+});
+$('gr-race').addEventListener('click', () => { setPlayerDriver(GR.drv.id); GR.drv = playerDriver(); garageUI(); });
+document.querySelectorAll('#gr-bar [data-gt]').forEach(b => b.addEventListener('click', () => garageTyre(b.dataset.gt)));
 $('gr-prev').addEventListener('click', () => garageTeam(-1));
 $('gr-next').addEventListener('click', () => garageTeam(1));
 $('gr-mate').addEventListener('click', () => {
-  const mate = DRIVERS.find(x => x.team === GR.team && x !== GR.drv); if (!mate) return;
+  const mate = DRIVERS.find(x => x.team === GR.team && x.id !== GR.drv.id); if (!mate) return;
   GR.drv = mate; garageLoadCar();
   if (GR.view === 'cockpit' && GR.car.userData.cockpitRig) GR.car.userData.cockpitRig.visible = true;
 });
@@ -4526,6 +4672,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Escape') closeGarage();
   else if (e.code === 'ArrowLeft') garageTeam(-1);
   else if (e.code === 'ArrowRight') garageTeam(1);
+  else if (/^(Equal|Minus|NumpadAdd|NumpadSubtract)$/.test(e.code)) { GR.want = null; GR.rad = Math.max(1.6, Math.min(14, GR.rad * (/Equal|Add/.test(e.code) ? 0.92 : 1.08))); }
 });
 $('btn-st-past').addEventListener('click', () => showPastSeasons('standings'));
 // restore any saved season at boot
@@ -5084,14 +5231,23 @@ function updateHUD() {
     const needPit = G.mode === 'race' && G.raceLaps > 20 && !p.pitted && !p.usedWet && !p.pitState && p.phys.lap >= 2;
     // an outstanding drive-through: how many laps are left to serve it
     const dtLeft = (G.mode === 'race' && p.driveThrough && p.dtDue != null && !p.pitState) ? p.dtDue - p.phys.lap + 1 : 0;
-    $('tyre-letter').textContent = cw.label + (dtLeft > 0 ? '  ·  D-T: BOX WITHIN ' + dtLeft + (dtLeft === 1 ? ' LAP' : ' LAPS') : needPit ? '  ·  P—PIT' : '');
-    $('tyre-letter').style.color = dtLeft > 0 ? ((G.simTime % 1 < 0.5) ? '#ff5c5c' : '#fff') : needPit && (G.simTime % 1 < 0.5) ? '#ffd12e' : '#fff';
+    const set = (id, t) => { const e = $(id); if (e && e.textContent !== t) e.textContent = t; };
+    set('tyre-name', ({ soft: 'Soft', medium: 'Medium', hard: 'Hard', inter: 'Intermediate', wet: 'Wet' })[p.phys.compound] || '');
+    set('tyre-life', Math.round(life * 100) + '%');
+    // the next stop: a drive-through to serve, the stop you still owe, or the plan
+    const pp = $('pit-plan');
+    if (pp) {
+      const nextT = p.pitPlan && p.pitPlan[0], TN = { soft: 'soft', medium: 'medium', hard: 'hard', inter: 'intermediate', wet: 'wet' };
+      const on = p.phys.pitBound && !p.pitState;
+      set('pit-plan', G.mode !== 'race' ? '' : dtLeft > 0 ? 'D-T: BOX WITHIN ' + dtLeft + (dtLeft === 1 ? ' LAP' : ' LAPS') : on ? 'Boxing now' : needPit ? 'Stop still to make: P to pit' : p.pitPlan && p.pitPlan.length ? 'Next stop: ' + (TN[nextT] || '') + (p.pitPlan.length > 1 ? ', then ' + (TN[p.pitPlan[1]] || '') : '') : p.pitted ? 'No more stops planned' : 'No stop planned');
+      const cls = dtLeft > 0 ? 'dt' : needPit || on ? 'due' : ''; if (pp.className !== cls) pp.className = cls;
+    }
     // tyre temperature: blue = cold, green = in the window, red = overheating
     const T = p.phys.tyreTemp;
     const tempC = Math.round(45 + T * 75); // display as ~50-130°C
     const te = $('tyre-temp');
-    te.textContent = tempC + '°';
-    te.style.color = T < 0.45 ? '#6fb0ff' : T < 0.92 ? '#2ecc71' : '#ff5c5c';
+    te.textContent = tempC + '° ' + (T < 0.45 ? 'cold' : T < 0.92 ? 'good' : 'too hot');
+    te.style.color = T < 0.45 ? '#8cc2ff' : T < 0.92 ? '#5fe39a' : '#ff8a80';
     // DRS badge + detection readout
     // aids / grip lights: ABS working, TC cutting, a locked wheel
     {
@@ -5299,10 +5455,11 @@ function updateHUD() {
   G.cars.forEach(c => {
     if (c.retired) return;                     // out of the race, off the map
     const pt = mapPoint(G.track, c.phys.x, c.phys.z);
-    ctx.fillStyle = c.driver.player ? '#ffd12e' : '#'+TEAMS[c.driver.team].color.toString(16).padStart(6,'0');
+    ctx.fillStyle = c.driver.player ? '#ffffff' : '#'+TEAMS[c.driver.team].color.toString(16).padStart(6,'0');
     ctx.beginPath();
-    ctx.arc(pt.x, pt.y, c.driver.player ? 4 : 2.7, 0, Math.PI*2);
+    ctx.arc(pt.x, pt.y, c.driver.player ? 5 : 2.9, 0, Math.PI*2);
     ctx.fill();
+    if (c.driver.player) { ctx.lineWidth = 2.5; ctx.strokeStyle = '#ff6a1f'; ctx.stroke(); }
   });
 }
 
@@ -7550,5 +7707,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => radioCall(id, null, t), call: HAS_ENG ? radioCall : null };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 149' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 150' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
 })();
