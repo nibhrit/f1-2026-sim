@@ -21,13 +21,13 @@ const COACH = (function () {
   const STEP_M = 5;              // one sample every ~5 m of lap
   const MAX_LAPS = 12;           // laps kept (with traces) in a session
   const FLAG = { DRS: 1, TOW: 2, TRAFFIC: 4, DISTURB: 8, OFF: 16 };
-  const CH = ['v', 'thr', 'brk', 'str', 'lat', 'g', 'wet'];
+  const CH = ['v', 'thr', 'brk', 'str', 'lat', 'g', 'wet', 'u'];
 
   // thresholds: below these a difference is noise, not a finding
   const TH = {
     loss: 0.04,        // s: smallest corner loss worth a card
     unclear: 0.10,     // s: ...if the data shows no cause for it
-    worn: 2.5,         // x: a slower corner with no visible cause must cost this many times what the tyres explain
+    worn: 2.5,         // x: the same test for laps saved without the grip-use channel: the loss must be this many times what the tyres explain
     brakeM: 7,         // m: braking point
     vKmh: 3,           // km/h: minimum / exit speed
     thrM: 10,          // m: back on the throttle
@@ -35,8 +35,12 @@ const COACH = (function () {
     coastM: 25,        // m: neither pedal (sampled every 5 m: under about 20 m is noise)
     gripLike: 0.015,   // under 1.5% grip difference = like for like
     gripMax: 0.10,     // over 10% = not comparable
-    gripK: 0.85,       // share of the simple corner-speed estimate that shows up on the clock
-                       // (measured: one steady driver, 8 laps on ageing tyres, 4 circuits)
+    // what lost grip costs, as multiples of (sqrt(grip ratio) - 1) x time: while braking, in a
+    // corner, and for the corner's downforce share (v² of the grip comes from the wings, so a
+    // fast corner loses far more than a slow one). Fitted: steady driver, 7 laps on ageing
+    // tyres, 8 circuits, 633 corners; typical error 0.05 s a corner (one number for all: 0.08)
+    gripBrake: 1.15, gripTurn: 0.2, gripAero: 1.25,
+    effort: 0.97,      // used at least this share of the grip the best lap used: a slower corner is the tyres
     wetMax: 0.25,      // track wetness difference that rules a comparison out
   };
 
@@ -48,41 +52,42 @@ const COACH = (function () {
   }
 
   const rec = { on: false, tr: null, n: 0, ds: STEP_M, L: 0, k: 0, bad: null, fed: false,
-    pt: 0, ps: 0, pv: 0, pthr: 0, pbrk: 0, pstr: 0, plat: 0, pg: 0, pwet: 0 };
+    pt: 0, ps: 0, pv: 0, pthr: 0, pbrk: 0, pstr: 0, plat: 0, pg: 0, pwet: 0, pu: 0 };
 
   // start a lap: same buffer, cursor back to the line
   function resetLap() { rec.k = 0; rec.fed = false; rec.bad = null; }
 
-  function put(k, f, t, v, thr, brk, str, lat, g, wet, flags) {
+  function put(k, f, t, v, thr, brk, str, lat, g, wet, flags, u) {
     const r = rec, o = r.tr;
     o.t[k] = r.pt + (t - r.pt) * f;       o.v[k] = r.pv + (v - r.pv) * f;
     o.thr[k] = r.pthr + (thr - r.pthr) * f; o.brk[k] = r.pbrk + (brk - r.pbrk) * f;
     o.str[k] = r.pstr + (str - r.pstr) * f; o.lat[k] = r.plat + (lat - r.plat) * f;
     o.g[k] = r.pg + (g - r.pg) * f;       o.wet[k] = r.pwet + (wet - r.pwet) * f;
+    o.u[k] = r.pu + (u - r.pu) * f;
     o.flags[k] = flags;
   }
 
   // one physics step. t = seconds since the line, s = metres from the line.
   // Samples are written only when the car passes the next 5 m mark, and are
   // interpolated to the mark itself, so frame rate and speed don't matter.
-  function feed(t, s, v, thr, brk, str, lat, g, wet, flags) {
-    const r = rec;
+  function feed(t, s, v, thr, brk, str, lat, g, wet, flags, use) {
+    const r = rec, u = use > 0 ? Math.min(1.25, use) : 0;      // u: share of the tyres' cornering grip in use (0 = not known)
     if (!r.on) return;
     if (!r.fed) {
       r.fed = true;
       if (s > 12) { spoil('partial'); }      // the lap was joined part-way round
-      r.pt = t; r.ps = s; r.pv = v; r.pthr = thr; r.pbrk = brk; r.pstr = str; r.plat = lat; r.pg = g; r.pwet = wet;
-      put(0, 0, 0, v, thr, brk, str, lat, g, wet, flags);
+      r.pt = t; r.ps = s; r.pv = v; r.pthr = thr; r.pbrk = brk; r.pstr = str; r.plat = lat; r.pg = g; r.pwet = wet; r.pu = u;
+      put(0, 0, 0, v, thr, brk, str, lat, g, wet, flags, u);
       r.tr.t[0] = 0; r.k = 1;
       return;
     }
     const d = s - r.ps;
     if (d > 12 || d < -12) { spoil('moved'); r.ps = s; r.pt = t; return; }   // recovered, reset, backwards over the line
     while (r.k < r.n && s >= r.k * r.ds) {
-      put(r.k, d > 1e-6 ? Math.max(0, Math.min(1, (r.k * r.ds - r.ps) / d)) : 1, t, v, thr, brk, str, lat, g, wet, flags);
+      put(r.k, d > 1e-6 ? Math.max(0, Math.min(1, (r.k * r.ds - r.ps) / d)) : 1, t, v, thr, brk, str, lat, g, wet, flags, u);
       r.k++;
     }
-    r.pt = t; r.ps = s; r.pv = v; r.pthr = thr; r.pbrk = brk; r.pstr = str; r.plat = lat; r.pg = g; r.pwet = wet;
+    r.pt = t; r.ps = s; r.pv = v; r.pthr = thr; r.pbrk = brk; r.pstr = str; r.plat = lat; r.pg = g; r.pwet = wet; r.pu = u;
   }
 
   function spoil(reason) { if (rec.on && !rec.bad) rec.bad = reason; }
@@ -100,7 +105,7 @@ const COACH = (function () {
     for (let k = r.k; k <= r.n; k++) {
       const f = r.n * r.ds - r.ps > 0.01 ? Math.min(1, (k * r.ds - r.ps) / (r.n * r.ds - r.ps)) : 1;
       o.t[k] = r.pt + (time - r.pt) * f;
-      o.v[k] = r.pv; o.thr[k] = r.pthr; o.brk[k] = r.pbrk; o.str[k] = r.pstr; o.lat[k] = r.plat; o.g[k] = r.pg; o.wet[k] = r.pwet;
+      o.v[k] = r.pv; o.thr[k] = r.pthr; o.brk[k] = r.pbrk; o.str[k] = r.pstr; o.lat[k] = r.plat; o.g[k] = r.pg; o.wet[k] = r.pwet; o.u[k] = r.pu;
       o.flags[k] = o.flags[k - 1];
     }
     o.t[r.n] = time;
@@ -259,6 +264,14 @@ const COACH = (function () {
   // point of the next one, so the time a poor exit costs down the following
   // straight stays with the corner that caused it. The zones cover the whole
   // lap: their losses add up exactly to the lap-time difference.
+  // downforce as a share of the tyres' own grip (physics.js: 17.6 + 0.0104 v², to a 53 m/s² ceiling)
+  const aero = v => v < 58.3 ? 0.0104 * v * v / 17.6 : 0;
+  // how much of the grip was used through a corner, off the brakes
+  function effort(tr, ds, c) {
+    let sum = 0, m = 0; for (let k = Math.ceil(c.s0 / ds), e = Math.min(tr.n, Math.floor(c.s1 / ds)); k <= e; k++) if (tr.brk[k] <= 0.05) { sum += tr.u[k]; m++; }
+    return m >= 2 ? sum / m : 0;
+  }
+
   function compare(cur, ref, corners, track) {
     const comp = compat(cur, ref), C = cur.trace, R = ref.trace;
     const out = { lap: { cur: cur.time, ref: ref.time, diff: cur.time - ref.time },
@@ -297,15 +310,16 @@ const COACH = (function () {
       for (let k = Math.ceil(b0 / ds), e = Math.min(n - 1, Math.floor(b1 / ds)); k < e; k++) {
         gc += C.g[k]; gr += R.g[k]; cnt++;
         const dtR = R.t[k + 1] - R.t[k];
-        if (R.thr[k] < FULL || R.brk[k] > 0.05) gl += TH.gripK * dtR * (Math.sqrt(R.g[k] / Math.max(0.2, C.g[k])) - 1);
+        const x = R.brk[k] > 0.05 ? TH.gripBrake : R.thr[k] < FULL ? TH.gripTurn + TH.gripAero * aero(R.v[k]) : 0;
+        if (x) gl += x * dtR * (Math.sqrt(R.g[k] / Math.max(0.2, C.g[k])) - 1);
         if ((C.flags[k] ^ R.flags[k]) & (FLAG.DRS | FLAG.TOW)) aid += D[k + 1] - D[k];
         if (C.flags[k] & FLAG.DISTURB) disturb += ds;
         if (C.flags[k] & FLAG.TRAFFIC) traffic += ds;
       }
-      const ratio = cnt && gr > 0 ? gc / gr : 1;
+      const ratio = cnt && gr > 0 ? gc / gr : 1, uc = effort(C, ds, c), ur = effort(R, ds, c);
       out.gripLoss += gl;
       const z = { corner: c, name: c.name, short: c.short, s0: b0, s1: b1, loss, entry, exit, gripLoss: gl, aidLoss: aid,
-        net: loss - gl - aid, ratio, cur: mc, ref: mr, disturbed: disturb >= 10, traffic: traffic >= 40, evidence: [], advice: '', tip: '', estimated: true };
+        net: loss - gl - aid, ratio, effort: uc > 0.2 && ur > 0.2 ? uc / ur : null, cur: mc, ref: mr, disturbed: disturb >= 10, traffic: traffic >= 40, evidence: [], advice: '', tip: '', estimated: true };
       z.vExit = { cur: at(C.v, mr.exitS) * 3.6, ref: at(R.v, mr.exitS) * 3.6 };
       const apexLat = { cur: at(C.lat, c.apex), ref: at(R.lat, c.apex) };
       z.line = { cur: apexLat.cur, ref: apexLat.ref, wide: (apexLat.ref - apexLat.cur) * c.dir };   // + = further from the inside than the reference
@@ -360,9 +374,10 @@ const COACH = (function () {
 
     // one thing to try, from the strongest finding, with the reference's number
     if (Math.min(z.net, z.loss) < TH.loss) return;
-    // On worn tyres a slower corner alone isn't a mistake: with nothing wrong on the
-    // pedals or the line, the loss must be well clear of what the tyres explain.
-    if (!F.off && !F.brake && F.throttle !== 'bad' && !F.line && !F.coast && z.gripLoss > 0 && z.loss < TH.worn * z.gripLoss + TH.loss) { z.tyres = true; return; }
+    // On worn tyres a slower corner alone isn't a mistake. With nothing wrong on the pedals or the
+    // line: if you used as much of the grip as on your best lap, the tyres were the limit, not you.
+    if (!F.off && !F.brake && F.throttle !== 'bad' && !F.line && !F.coast && z.gripLoss > 0
+      && (z.effort != null ? z.effort >= TH.effort : z.loss < TH.worn * z.gripLoss + TH.loss)) { z.tyres = true; return; }
     const before = r.brake != null ? f(Math.max(0, z.corner.apex - r.brake)) : null;
     const onExit = z.exit > z.entry;
     const say = (tip, advice) => { z.tip = tip; z.advice = advice; };
@@ -394,27 +409,27 @@ const COACH = (function () {
   };
 
   function encodeTrace(tr) {
-    const m = tr.n + 1, b = new Uint8Array(m * 11), dv = new DataView(b.buffer);
+    const m = tr.n + 1, b = new Uint8Array(m * 12), dv = new DataView(b.buffer);
     let prev = 0;
     const u8 = (x, s) => Math.max(0, Math.min(255, Math.round(x * s)));
     for (let k = 0; k < m; k++) {
       const q = Math.round(tr.t[k] * 1e4), d = q - prev; if (d < 0 || d > 65535) return null; prev = q;
-      const o = k * 11;
+      const o = k * 12;
       dv.setUint16(o, d); dv.setUint16(o + 2, Math.max(0, Math.min(65535, Math.round(tr.v[k] * 100))));
       b[o + 4] = u8(tr.thr[k], 255); b[o + 5] = u8(tr.brk[k], 255); b[o + 6] = u8(tr.str[k] + 1, 127);
-      b[o + 7] = Math.max(0, Math.min(255, Math.round(tr.lat[k] * 10) + 128)); b[o + 8] = u8(tr.g[k], 180); b[o + 9] = u8(tr.wet[k], 255); b[o + 10] = tr.flags[k];
+      b[o + 7] = Math.max(0, Math.min(255, Math.round(tr.lat[k] * 10) + 128)); b[o + 8] = u8(tr.g[k], 180); b[o + 9] = u8(tr.wet[k], 255); b[o + 10] = tr.flags[k]; b[o + 11] = u8(tr.u[k], 200);
     }
     let s = ''; for (let i = 0; i < b.length; i += 4096) s += String.fromCharCode.apply(null, b.subarray(i, i + 4096));
     return btoa(s);
   }
   function decodeTrace(str, n, time) {
-    const s = atob(str), m = n + 1; if (s.length !== m * 11) return null;
+    const s = atob(str), m = n + 1, w = s.length / m; if (w !== 11 && w !== 12) return null;      // (11: saved before BUILD 153, no grip-use channel)
     const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i);
     const dv = new DataView(b.buffer), tr = newTrace(n); let q = 0;
     for (let k = 0; k < m; k++) {
-      const o = k * 11; q += dv.getUint16(o);
+      const o = k * w; q += dv.getUint16(o);
       tr.t[k] = q / 1e4; tr.v[k] = dv.getUint16(o + 2) / 100; tr.thr[k] = b[o + 4] / 255; tr.brk[k] = b[o + 5] / 255;
-      tr.str[k] = b[o + 6] / 127 - 1; tr.lat[k] = (b[o + 7] - 128) / 10; tr.g[k] = b[o + 8] / 180; tr.wet[k] = b[o + 9] / 255; tr.flags[k] = b[o + 10];
+      tr.str[k] = b[o + 6] / 127 - 1; tr.lat[k] = (b[o + 7] - 128) / 10; tr.g[k] = b[o + 8] / 180; tr.wet[k] = b[o + 9] / 255; tr.flags[k] = b[o + 10]; if (w === 12) tr.u[k] = b[o + 11] / 200;
     }
     return Math.abs(tr.t[n] - time) < 0.01 ? tr : null;
   }

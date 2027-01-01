@@ -25,7 +25,6 @@
   .screen { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
     background:radial-gradient(ellipse at 50% 30%, #10182e 0%, #05060a 70%); z-index:20; }
   .hidden { display:none !important; }
-  .subtitle { font-size:16px; letter-spacing:6px; color:#8fa3c8; margin-top:6px; text-transform:uppercase; }
   .menu-box { margin-top:44px; display:flex; flex-direction:column; gap:14px; width:340px; }
   .btn { padding:15px 22px; font-size:18px; font-weight:700; letter-spacing:2px; text-transform:uppercase; color:#fff;
     background:linear-gradient(90deg,#121c34,#1b2a4d); border:1px solid #2c4270; border-radius:6px; cursor:pointer; transition:all .15s; text-align:left; }
@@ -310,7 +309,6 @@
   #standings-title div + div { margin-top:3px; }
   body.short #results-champ { padding:6px 14px; margin-bottom:6px; } body.short #results-champ .rc-big { font-size:17px; }
   /* AI level: what it applies to, in the pause menu, and on the HUD (BUILD 132) */
-  .ai-scope { font-size:10px; letter-spacing:.5px; color:#5b6b8c; margin-top:5px; }
   #pause-ai { padding:8px 12px 10px; background:#0c1426; border:1px solid #24365c; border-radius:8px; }
   #pause-diff { -webkit-appearance:none; appearance:none; width:100%; height:6px; border-radius:3px;
     background:linear-gradient(90deg,#2a7d3f 0%,#c9a227 55%,#c1121f 100%); outline:none; }
@@ -603,7 +601,6 @@
   /* short screens (phones in landscape) — a class, not a media query, so it
      also works when the game is drawn rotated inside a portrait page */
   body.short .title { font-size:38px; }
-  body.short .tagline { font-size:10px; letter-spacing:6px; }
   body.short h2.screen-head { font-size:19px; margin-bottom:4px; }
   body.short .screen-sub { font-size:11px; margin-bottom:10px; text-align:center; }
   body.short .btn { padding:9px 16px; font-size:14px; }
@@ -651,7 +648,7 @@
   body.short #pit-ui .pu-box { padding:8px 18px; }
   body.short #pit-stationary { font-size:30px; }
 </style>
-<link rel="stylesheet" href="ui.css?v=152">
+<link rel="stylesheet" href="ui.css?v=153">
 </head>
 <body>
 <canvas id="game-canvas" role="img" aria-label="The race, in 3D"></canvas>
@@ -1070,47 +1067,59 @@
   <div class="light"></div><div class="light"></div><div class="light"></div><div class="light"></div><div class="light"></div>
 </div>
 
-<script src="beta.js?v=152"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<!-- post-processing pipeline (r128 examples, attach to THREE.*) -->
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/CopyShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/LuminosityHighPassShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/math/SimplexNoise.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/SSAOShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/shaders/FXAAShader.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/Pass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/EffectComposer.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/RenderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/MaskPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/ShaderPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/UnrealBloomPass.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/postprocessing/SSAOPass.js"></script>
-<script src="tiltmath.js?v=152"></script>
-<script src="gamepad.js?v=152"></script>
-<script src="touch.js?v=152"></script>
-<script src="trackdata.js?v=152"></script>
-<script src="tracks.js?v=152"></script>
-<script src="audio.js?v=152"></script>
-<script src="visuals.js?v=152"></script>
-<script src="carmodel.js?v=152"></script>
-<script src="elevations.js?v=152"></script>
-<script src="trackbuilder.js?v=152"></script>
-<script src="pitlane.js?v=152"></script>
-<script src="scenery.js?v=152"></script>
-<script src="racelines.js?v=152"></script>
-<script src="racingline.js?v=152"></script>
-<script src="physics.js?v=152"></script>
-<script src="personality.js?v=152"></script>
-<script src="ai.js?v=152"></script>
-<script src="rules.js?v=152"></script>
-<script src="racecontrol.js?v=152"></script>
-<script src="globe.js?v=152"></script>
-<script src="coach.js?v=152"></script>
-<script src="coachui.js?v=152"></script>
-<script src="career.js?v=152"></script>
-<script src="careerui.js?v=152"></script>
-<script src="engineer.js?v=152"></script>
-<script src="homeui.js?v=152"></script>
-<script src="main.js?v=152"></script>
+<!-- shown only if the game couldn't start: says why, and offers another go -->
+<div id="boot-fail" class="hidden" role="alert"><div><h2 id="bf-t">The game didn't load</h2><p id="bf-m"></p><button class="btn accent" id="bf-go">Try again</button></div></div>
+<script src="beta.js?v=153"></script>
+<!-- three.js r128 (MIT, vendor/three/LICENSE), served with the game: nothing it needs comes from another site -->
+<script src="vendor/three/three.min.js"></script>
+<script src="vendor/three/CopyShader.js"></script>
+<script src="vendor/three/LuminosityHighPassShader.js"></script>
+<script src="vendor/three/FXAAShader.js"></script>
+<script src="vendor/three/Pass.js"></script>
+<script src="vendor/three/EffectComposer.js"></script>
+<script src="vendor/three/RenderPass.js"></script>
+<script src="vendor/three/MaskPass.js"></script>
+<script src="vendor/three/ShaderPass.js"></script>
+<script src="vendor/three/UnrealBloomPass.js"></script>
+<script src="tiltmath.js?v=153"></script>
+<script src="gamepad.js?v=153"></script>
+<script src="touch.js?v=153"></script>
+<script src="trackdata.js?v=153"></script>
+<script src="tracks.js?v=153"></script>
+<script src="audio.js?v=153"></script>
+<script src="visuals.js?v=153"></script>
+<script src="carmodel.js?v=153"></script>
+<script src="elevations.js?v=153"></script>
+<script src="trackbuilder.js?v=153"></script>
+<script src="pitlane.js?v=153"></script>
+<script src="scenery.js?v=153"></script>
+<script src="racelines.js?v=153"></script>
+<script src="racingline.js?v=153"></script>
+<script src="physics.js?v=153"></script>
+<script src="personality.js?v=153"></script>
+<script src="ai.js?v=153"></script>
+<script src="rules.js?v=153"></script>
+<script src="racecontrol.js?v=153"></script>
+<script src="globe.js?v=153"></script>
+<script src="coach.js?v=153"></script>
+<script src="coachui.js?v=153"></script>
+<script src="career.js?v=153"></script>
+<script src="careerui.js?v=153"></script>
+<script src="engineer.js?v=153"></script>
+<script src="homeui.js?v=153"></script>
+<script src="main.js?v=153"></script>
+<script>
+// Did it start? main.js sets OUTLAP_READY on its last line.
+window.addEventListener('load', function () {
+  if (window.OUTLAP_READY) return;
+  var gl = false; try { var c = document.createElement('canvas'); gl = !!(c.getContext('webgl2') || c.getContext('webgl')); } catch (e) {}
+  var m = !window.THREE ? 'Part of the game didn\'t download. Check your connection and try again.'
+    : !gl ? 'This browser can\'t show 3D graphics right now. Turn on hardware acceleration (or graphics acceleration) in its settings, or try Chrome, Firefox or Safari on this device.'
+    : 'Something went wrong while starting. Try again. Your saves are still here.';
+  document.getElementById('bf-m').textContent = m;
+  document.getElementById('bf-go').onclick = function () { location.reload(); };
+  document.getElementById('boot-fail').classList.remove('hidden'); document.getElementById('bf-go').focus();
+});
+</script>
 </body>
 </html>

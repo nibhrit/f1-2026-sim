@@ -245,7 +245,7 @@ const ENGINEER = (function () {
       const old = h.a.find(x => s.dist - x[0] <= 1.05); if (!old || s.dist - old[0] < 0.7) return null;
       const rate = (old[1] - B.gap) / (s.dist - old[0]);                  // s a lap he's gaining
       B.rate = rate;
-      return B.gap > CFG.chase[0] && B.gap < CFG.chase[1] && rate >= CFG.closing && s.left >= 2 ? { id: 'e_chase', key: 'ch' + B.id + Math.floor(s.lap / 3), text: B.id + ' is ' + sec(B.gap) + ' s behind and closing, ' + rate.toFixed(1) + ' a lap.' + (s.mate && s.mate.id === B.id ? ' He\'s your teammate.' : '') } : null;
+      return B.gap > CFG.chase[0] && B.gap < CFG.chase[1] && rate >= CFG.closing && s.left >= 2 ? { id: 'e_chase', key: 'ch' + B.id + Math.floor(s.lap / 3), text: B.id + ' is ' + sec(B.gap) + ' s behind and ' + (rate < 4 ? 'closing, ' + rate.toFixed(1) + ' a lap.' : 'much quicker. He will be with you soon.') + (s.mate && s.mate.id === B.id ? ' He\'s your teammate.' : '') } : null;
     },
     function teammate(s, m) {
       const M = s.mate; if (!M || !green(s) || s.pit || s.lap < 2) return null;

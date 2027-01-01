@@ -46,7 +46,7 @@ try {
   renderer.shadowMap.type = LOWQ ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 } catch (e) { /* stub renderer in tests */ }
 
-// ---------- post-processing (SSAO + bloom + speed blur) ----------
+// ---------- post-processing (bloom + speed blur) ----------
 // The last pass does everything that works on the finished picture, in one
 // go: speed blur, the circuit's colour grade (visuals.js gradeFor), rain on the
 // lens in the onboard views, and the vignette. The HUD is HTML above it.
@@ -111,7 +111,7 @@ const SpeedBlurShader = {
     }`
 };
 
-let composer = null, ssaoPass = null, bloomPass = null, blurPass = null, fxaaPass = null;
+let composer = null, bloomPass = null, blurPass = null, fxaaPass = null;
 // Render resolution. The composer keeps its OWN pixel ratio (captured when it
 // was built), so it has to be told too — before BUILD 97 the FPS ladder only
 // changed the canvas, and the offscreen passes kept rendering at full size.
@@ -135,24 +135,6 @@ function setupComposer() {
     // converted picture, which is also what FXAA and the bloom threshold expect.
     c.renderTarget1.texture.encoding = c.renderTarget2.texture.encoding = THREE.sRGBEncoding;
     c.addPass(new THREE.RenderPass(scene, camera));
-    try {
-      if (typeof THREE.SSAOPass !== 'undefined') {
-        ssaoPass = new THREE.SSAOPass(scene, camera, VW(), VH());
-        // Pulled in from 0.7: real sun shadows now darken the same contact
-        // points SSAO was faking, and the two stacked into black mush under
-        // the cars. AO's job here is just the tight creases the shadow map
-        // is too coarse to resolve.
-        ssaoPass.kernelRadius = 0.34;
-        ssaoPass.minDistance = 0.0006;
-        ssaoPass.maxDistance = 0.06;
-        // OFF by default. SSAO re-renders the scene's depth and normals every
-        // frame — easily the most expensive pass here — and with real sun
-        // shadows now working it adds very little. The ladder can't turn it
-        // back on; it's opt-in only.
-        ssaoPass.enabled = false;
-        c.addPass(ssaoPass);
-      }
-    } catch(e) { ssaoPass = null; console.warn('SSAO unavailable', e); }
     try {
       if (typeof THREE.UnrealBloomPass !== 'undefined') {
         // only real highlights: sun on metal, lamps. Worked out at a quarter of
@@ -921,10 +903,6 @@ function engineerCycle(to) { if (typeof ENGINEER === 'undefined') { AUDIO.setRad
   syncAssistButtons();
 })();
 
-// BUILD 94: the whole difficulty scale moved up (the player was ~1s+/lap
-// faster than 'Alien 82%'). Added to the normalised difficulty for the AI's
-// GRIP (not its planning): ~1.1-2.3 s a lap faster at 82%. Clean to 2.5.
-const AI_PACE_SHIFT = 0.6;
 // AI difficulty slider — live, so no rebuild needed to retune the field.
 // 0.95 (easy) .. 1.20 (hardest the AI can run clean). Tier name is cosmetic.
 function diffTier(d) {
@@ -1211,6 +1189,7 @@ function togglePause() {
 
 // ---------- session setup ----------
 function teardownSession() {
+  document.body.classList.remove('picking');
   if (HAS_COACH) { COACH.stop(); COACHUI.clearGhost(scene); COACHUI.clearTip(); }
   if (G.endTimer) { clearTimeout(G.endTimer); G.endTimer = null; }
   if (G.trackGroup) { scene.remove(G.trackGroup); disposeGroup(G.trackGroup); G.trackGroup = null; }
@@ -1709,7 +1688,11 @@ function updateEffects(dt) {
   spray.update(dt, G.cars, G.camMode === 1 || G.camMode === 2 ? null : G.player, o);
   tails.update(G.cars, o);
   if (!tg) return;
-  if (tg._lvl !== lvl) { tg._lvl = lvl; (tg.treeCasters || []).forEach(o => { o.castShadow = lvl <= 1 && !LOWQ; }); }   // tree shadows across the road: top two levels
+  // tree shadows across the road: top two levels, and only while there's sun to cast them
+  // (heavy rain takes 80% of it away; the shadows were still being drawn, unseen)
+  const dull = tg._dull ? wet > 0.5 : wet > 0.6, ck = lvl + '|' + dull; tg._dull = dull;
+  if (tg._lvl !== ck) { tg._lvl = ck; (tg.treeCasters || []).forEach(o => { o.castShadow = lvl <= 1 && !LOWQ && !dull; }); }
+  if ((G._farT = (G._farT || 0) - dt) <= 0) { G._farT = 0.25; VIS.hideFar(G.trackGroup, camera.position, scene.fog); }
   if (tg.beams) tg.beams.visible = lvl <= 1 && !LOWQ;                  // night beams: top two levels only
   if (tg.lampGlow) { tg.lampGlow.material.uniforms.scale.value = o.scale; tg.lampGlow.material.uniforms.far.value = 1200; }
   // marshal panels show what the marshals show
@@ -2242,7 +2225,7 @@ function refreshTyrePicker() {
     b.classList.toggle('selected', +b.dataset.stops === tpStops));
   // reveal only the compound rows the chosen strategy needs
   const race = tpMode === 'session' && G.mode === 'race';
-  const showPit1 = tpMode === 'pit' ? false : (race ? tpStops >= 1 : true);
+  const showPit1 = race && tpStops >= 1;             // (qualifying has no planned stop: box, and you get the same tyre fresh, or pick another with 1-5)
   const showPit2 = race && tpStops >= 2;
   $('tp-pit-label').classList.toggle('hidden', !showPit1);
   $('tp-pit-row').classList.toggle('hidden', !showPit1);
@@ -2324,7 +2307,7 @@ function showTyrePicker(mode) {
   gridList(race);
   $('tp-confirm').textContent = tpMode === 'pit' ? 'Call the stop' : race ? 'To the grid' : 'Start qualifying';
   if (tpMode === 'pit') $('tp-start-label').textContent = 'Tyre to fit';
-  else $('tp-start-label').textContent = 'Starting tyre';
+  else $('tp-start-label').textContent = race ? 'Starting tyre' : 'Tyre';
 
   const mustDiffer = race && G.raceLaps > 20 && !wet;
   if (mustDiffer && tpPit === tpStart) tpPit = TYRE_ORDER.find(n => n !== tpStart);
@@ -2333,6 +2316,7 @@ function showTyrePicker(mode) {
   refreshTyrePicker();
   tyrePicker.classList.remove('hidden');
   G.state = 'tyrepick';
+  document.body.classList.toggle('picking', tpMode === 'session');     // the HUD still holds the last session's numbers
   { const h = $('tp-title-text'); h.tabIndex = -1; try { h.focus({ preventScroll: true }); } catch (e) {} }
 }
 
@@ -2345,7 +2329,7 @@ document.querySelectorAll('#tp-pit2-row .tyre-btn').forEach(b => {
 
 $('tp-confirm').addEventListener('click', () => {
   if (G.state !== 'tyrepick' || !G.player) return;
-  tyrePicker.classList.add('hidden');
+  tyrePicker.classList.add('hidden'); document.body.classList.remove('picking');
   const c = G.player;
 
   if (tpMode === 'pit') {
@@ -2364,7 +2348,7 @@ $('tp-confirm').addEventListener('click', () => {
   // planned stops, in order — the pit machine works through this list
   c.pitPlan = G.mode === 'race'
     ? [tpPit, tpPit2].slice(0, tpStops)
-    : [tpPit];                       // qualifying: one planned change
+    : [tpStart];                     // qualifying: a fresh set of the same
   c.pitCompound = c.pitPlan[0] || null;
   G.plannedStops = G.mode === 'race' ? tpStops : 0;
   if (G.mode === 'race') {
@@ -2507,7 +2491,7 @@ function onPlayerLapComplete() {
   // deleted). The session ends once the chequered flag is out and you've
   // completed the lap you were on.
   if (G.mode === 'qualify') {
-    G.qualiLapsDone++;
+    if (!outLap) G.qualiLapsDone++;       // (the run from the grid to the line isn't a lap)
     if (G.qualiFlag) endQualify();
   }
   // season races checkpoint once per lap, so quitting costs at most this lap
@@ -2654,7 +2638,7 @@ function coachStep(c) {
   if (G.yellows) for (const y of G.yellows) if ((s >= y.a && s <= y.b) || (s + t.length >= y.a && s + t.length <= y.b)) fl |= COACH.FLAG.DISTURB;
   // how much of a perfect dry car's grip this one has right now (physics.js)
   const g = p.tyreMul * p.tempMul * (p.wetGripMul || 1) * effGripBonus(p.gripBonus) * (1 - Math.min(0.55, p.dmgWing * 0.30 + p.dmgFloor * 0.28)) * (1 - p.puncture * 0.45) * (1 - 0.04 * (p.flatSpot || 0));
-  COACH.feed(G.simTime - c.curLapStart, s, p.speed, p.throttle, p.brake, p.steer, t.lateral(p.x, p.z, k), g, G.weather.wetness || 0, fl);
+  COACH.feed(G.simTime - c.curLapStart, s, p.speed, p.throttle, p.brake, p.steer, t.lateral(p.x, p.z, k), g, G.weather.wetness || 0, fl, p._latUse);
 }
 function coachLap(c, time, outLap, deleted) {
   const p = c.phys, a = playerAssists();
@@ -4783,9 +4767,8 @@ function flTag(c) {
 }
 
 // ---------- championship rivalry (Season) ----------
-// Your title rival is the driver closest to you on points (round 1, with no
-// points yet: the quickest car that isn't your teammate). They race you
-// harder (ai.rivalTarget), you get the live points swing, radio calls for the
+// Your title rival is the driver closest to you on points (nobody until the
+// first points of the season are given). They race you harder (ai.rivalTarget), you get the live points swing, radio calls for the
 // moments that matter, and a recap on the results screen.
 function setupRival() {
   if (HAS_ENG) engineerReset();
@@ -4793,12 +4776,10 @@ function setupRival() {
   if (!G.seasonActive || G.mode !== 'race' || !G.player || !G.seasonData) return;
   const me = G.player, pts = G.seasonData.points || {}, myPts = pts[me.driver.id] || 0;
   const others = G.cars.filter(c => c !== me && c.ai);
-  const anyPts = Object.values(pts).some(v => v > 0);
+  if (!Object.values(pts).some(v => v > 0)) return;
   let best = null, score = Infinity;
   others.forEach(c => {
-    let sc;
-    if (anyPts) sc = Math.abs((pts[c.driver.id] || 0) - myPts) - (pts[c.driver.id] || 0) * 0.001;
-    else sc = (c.driver.team === me.driver.team ? 1 : 0) - carPace(c.driver, G.trackDef.id, 0) * (0.9 + 0.1 * c.driver.skill);
+    const sc = Math.abs((pts[c.driver.id] || 0) - myPts) - (pts[c.driver.id] || 0) * 0.001;
     if (sc < score) { score = sc; best = c; }
   });
   if (!best) return;
@@ -7806,5 +7787,6 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => radioCall(id, null, t), call: HAS_ENG ? radioCall : null };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 152' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 153' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
+window.OUTLAP_READY = true;      // (index.html shows a message if this line is never reached)
 })();

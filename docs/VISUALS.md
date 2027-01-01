@@ -127,3 +127,10 @@ first visit. An old leak of one texture per session (the grass detail sheet) is 
 
 No new files, fonts, libraries or downloads. Everything added is drawn in code.
 The ground photos in `assets/tex` were already in the game.
+
+## What heavy rain leaves out (BUILD 153)
+
+- Fog comes in to 400 to 900 m, so scenery wholly behind it is not drawn (`VIS.hideFar`, 4 times a second). Clear weather: everything is drawn.
+- Over 0.6 wetness the sun is down 80%, so trees stop casting shadows (back on under 0.5).
+- Spa, heavy rain: 661k to 315k triangles, 580 to 301 draw calls, 22.9 to 19.9 ms. Same frozen frame with and without: at most 0.05% of pixels differ by more than 12 of 255.
+- Tried and dropped: reading the puddle and spray noise from a texture. 2 ms slower on an M1.

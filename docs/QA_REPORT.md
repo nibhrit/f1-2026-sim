@@ -1,4 +1,4 @@
-# QA report: Outlap 2.2 beta (BUILD 152)
+# QA report: Outlap 2.2 beta (BUILD 152, backlog updated for 153)
 
 1 January 2027. Compared with the live game, BUILD 141 (`v2.1-baseline`).
 
@@ -8,7 +8,7 @@
 
 - No P0 bugs. No data loss found.
 - 4 P1 bugs found, 4 fixed. 3 of the 4 are in the live game too.
-- 1 P2 bug fixed on the way. 4 P2 and 9 P3 left, all listed in section 7.
+- 1 P2 bug fixed on the way. 4 P2 and 9 P3 were left; section 7 says where each stands.
 - Same speed as the live game in every scene, and a memory leak in the live game is gone.
 
 How things were tested. Every line in this report uses one of these:
@@ -124,33 +124,34 @@ The results picture is from before P1-1 was fixed: it shows the wrong "+1 lap".
 
 Old and new radio calls also live in two places (`main.js` and `engineer.js`). That's how P1-2 was missed.
 
-## 7. Still open, in order
+## 7. Backlog after BUILD 153
 
-| # | Level | Bug | Also live? |
+| # | Was | Bug | Now |
 |---|---|---|---|
-| 1 | P2 | Careers made in the beta stay in the beta. At launch, either copy them over once or ask players to export | No |
-| 2 | P2 | If the 3D library can't load, or the browser has no 3D, it says "Loading 3D engine…" forever. Seen in Firefox | Yes |
-| 3 | P2 | Heavy rain on high needs a stronger graphics chip than before. Check on a weaker computer | No |
-| 4 | P2 | On worn tyres the coach can miss small mistakes: it's careful, and blames the tyres first | No |
-| 5 | P3 | Qualifying counts the lap out of the pits in "Laps done" | Yes |
-| 6 | P3 | Qualifying asks for a "tyre at the stop", but there's no stop | Yes |
-| 7 | P3 | Behind the tyre screen you still see the last session's speed, weather and damage | Not checked |
-| 8 | P3 | In round 1, with no points scored, the quickest car is called your title rival, even in a slow team | Yes |
-| 9 | P3 | Engineer can say "closing, 23.3 a lap" when the other car is on rain tyres and you aren't. True but silly | No |
-| 10 | P3 | Phone: "Save and go" covers the last row of the steering setup until you scroll | Not checked |
-| 11 | P3 | "Laps done" wraps onto two lines late in qualifying | Not checked |
-| 12 | P3 | Page blocks pinch zoom | Yes |
-| 13 | P3 | Small leftovers: one unused setting, three unused styles, and a shadow effect that is downloaded but off | Partly |
+| 1 | P2 | Careers made in the beta stay in the beta | **Open.** Copy over at launch |
+| 2 | P2 | "Loading 3D engine…" forever when 3D can't start | Fixed. three.js now ships with the game (`vendor/three`), and a message with **Try again** says what's wrong |
+| 3 | P2 | Heavy rain needs a stronger graphics chip | Fixed in part. The rain was not the cause: cars, shadows and trees were. Scenery hidden by the fog and tree shadows with no sun are no longer drawn. Spa in the wet: 22.9 to 19.9 ms, half the triangles. At most 0.05% of the picture's pixels change. Weaker computer still to try |
+| 4 | P2 | Coach on worn tyres | Fixed. It now reads how much of the tyres' grip you used, and compares that with your best lap. Mistakes under about 0.1 s can still be missed |
+| 5 | P3 | Lap out of the pits counted in qualifying | Fixed |
+| 6 | P3 | "Tyre at the stop" in qualifying | Fixed. Box in qualifying and you get the same tyre fresh, or pick with 1 to 5 |
+| 7 | P3 | Last session's numbers behind the tyre screen | Fixed |
+| 8 | P3 | Title rival before anyone has points | Fixed |
+| 9 | P3 | "Closing, 23.3 a lap" | Fixed. Over 4 s a lap it says he's much quicker |
+| 10 | P3 | "Save and go" covered a row on phones | Fixed |
+| 11 | P3 | "Laps done" on two lines | Fixed |
+| 12 | P3 | Pinch zoom blocked | Kept on purpose: zooming by accident while steering is worse |
+| 13 | P3 | Leftovers | Removed: one setting, three styles, three downloaded files |
+
+Two tests fail at random, on old builds too: `quali_rain_test` (tolerance too tight) and `boxcall_test` (when the random weather starts wet, autopilot calls the stop before the test does).
 
 Storage is fine for now: about 3 KB a round, so dozens of seasons fit. The beta and live game share the same 5 MB.
 
 ## 8. Recommendation
 
-**Push BUILD 152 to the beta. Hold the live launch until these are done:**
+**Push it to the beta. Hold the live launch until these are done:**
 
 1. iPhone in Safari and an Android phone in Chrome, 10 minutes each: start a race, tilt and touch steering, rain, lock the screen and come back, close the tab and resume.
 2. Play one career weekend yourself with sound on. Listen to the engineer, and see if the coach matches how the lap felt.
-3. Decide on beta careers (open item 1).
-4. Fix open item 2. It's small, and it's what a new player with a bad connection sees.
+3. Copy the beta career over (backlog item 1).
 
 Nice to have: a controller, Firefox and Safari on your Mac, and a weaker laptop in heavy rain.

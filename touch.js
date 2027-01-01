@@ -229,6 +229,7 @@
   .tc-feel { padding:6px 10px; border-radius:6px; border:1px solid #1b2129; background:#1b2129; min-height:44px; min-width:64px; color:#f3f5f7; font:600 14px 'Titillium Web',Arial,sans-serif; }
   .tc-feel.sel { border-color:#f3f5f7; color:#f3f5f7; }
   .tc-note { font-size:13px; color:#b4bdc9; max-width:520px; min-height:14px; }
+  @media (max-height:440px) { #tc-setup { gap:3px; padding:4px 20px; } #tc-setup h3 { font-size:18px; } #tc-setup p { font-size:12px; max-width:800px; line-height:1.25; } .tc-opt { padding:6px 12px; } .tc-opt span { display:block; font-size:12px; line-height:1.25; } .tc-feel { min-height:40px; } .tc-go { position:fixed; right:calc(16px + env(safe-area-inset-right)); bottom:calc(12px + env(safe-area-inset-bottom)); margin:0; padding:10px 18px; box-shadow:0 0 0 6px #090b0e; } }
   #tc-meter { width:220px; height:8px; background:#28303b; border-radius:4px; position:relative; overflow:hidden; }
   #tc-meter div { position:absolute; top:0; bottom:0; width:6px; left:calc(50% - 3px); background:#f3f5f7; border-radius:3px; }
   `;

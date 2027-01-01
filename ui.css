@@ -351,7 +351,7 @@ body.short #podium-pos { font-size:80px; } body.short #podium-name { font-size:2
 #tower-head { width:246px; height:54px; filter:none; }
 #pos-box { min-width:100px; padding:0 18px 0 10px; background:var(--text); color:var(--bg); border-radius:var(--r) 0 0 var(--r); clip-path:polygon(0 0, 100% 0, calc(100% - 9px) 100%, 0 100%); }
 #pos-box b { font-size:42px; font-weight:700; line-height:54px; letter-spacing:-1px; } #pos-box span { font-size:16px; font-weight:600; opacity:.75; }
-#lap-label { font-size:var(--f-xs); letter-spacing:0; font-weight:600; color:var(--text-2); } #lap-val { font-size:25px; font-weight:700; } #session-clock { font-size:14px; } #ai-chip { font-size:11px; letter-spacing:0; font-weight:600; color:var(--text-2); }
+#lap-label { font-size:var(--f-xs); letter-spacing:0; font-weight:600; color:var(--text-2); white-space:nowrap; } #lap-val { font-size:25px; font-weight:700; } #session-clock { font-size:14px; } #ai-chip { font-size:11px; letter-spacing:0; font-weight:600; color:var(--text-2); }
 #tower-head #lap-panel { background:var(--panel); }
 /* the running order */
 #pos-panel { top:82px; width:246px; max-height:calc(var(--vh) * 100 - 82px - 110px); }
@@ -417,3 +417,9 @@ body.touch .sp-arrow[data-s="b"], body.touch .sp-arrow[data-s="bl"], body.touch 
 .r-fl { color:#c08bff !important; font-weight:700; } .res-row.me .r-fl { color:#6a1fb0 !important; }
 .hm-next.solo { grid-template-columns:minmax(0,1fr); } body.short .hm-next.solo { grid-template-columns:minmax(0,1fr); }
 .cr-top:has(> :nth-child(4)) { grid-template-columns:repeat(3, auto) minmax(200px, 1fr); }
+
+/* choosing tyres before a session: no HUD behind it (it would show the last session) */
+body.picking #hud, body.picking #tc-layer { visibility:hidden; }
+/* the game couldn't start */
+#boot-fail { position:fixed; inset:0; z-index:300; display:flex; align-items:center; justify-content:center; padding:24px; background:var(--bg); color:var(--text); }
+#boot-fail.hidden { display:none; } #boot-fail > div { max-width:460px; } #boot-fail h2 { margin:0 0 8px; font-size:28px; } #boot-fail p { margin:0 0 20px; font-size:16px; line-height:1.5; color:var(--text-2); }

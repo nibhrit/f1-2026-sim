@@ -32,7 +32,7 @@ function drive(C, track, o, info, hook) {
     thr = mode === 'go' ? 1 : 0.3; brk = mode === 'brake' ? 1 : 0; if (mode === 'brake') thr = 0;
     const near = APEX.findIndex(a => Math.abs(s - a) < 120);
     if (hook) hook(C, s, t);
-    C.feed(t, s, v, thr, brk, 0.1, near >= 0 ? o.lat[near] : 0, o.g, o.wet, o.flags ? o.flags(s) : 0);
+    C.feed(t, s, v, thr, brk, 0.1, near >= 0 ? o.lat[near] : 0, o.g, o.wet, o.flags ? o.flags(s) : 0, o.use);
     v += (mode === 'brake' ? -40 : mode === 'hold' ? 0 : 14 * (1 - v / 90)) * dt; s += v * dt; t += dt;
     const q = s / L < 1 / 3 ? 0 : s / L < 2 / 3 ? 1 : 2; if (q > cs) { sec[cs] = t - secT; secT = t; cs = q; }
     if (s >= L) break;
@@ -151,6 +151,14 @@ console.log('\nTraffic, DRS, conditions');
     ok('...never "braked -1 m later"', q.zones.every(z => z.evidence.every(e => !/ -\d/.test(e.text))), q.zones.map(z => z.evidence.map(e => e.text)));
     const p = drive(C, T, { g: 0.94, vmin: [28.2, 26.3, 23.5], brake: [91, 91, 91], hold: [25, 75, 45] }).result;
     ok('...but a late throttle on the same tyres is still found', p.top[0] && p.top[0].corner.i === 1 && p.top[0].evidence.some(e => e.kind === 'throttle' && !e.good), p.top.map(z => z.evidence.map(e => e.text))); }
+  { // (BUILD 153) the car reports how much of the grip is used: that settles whose fault a slow corner is
+    const st = fakeStore(), { C, T } = fresh(st); drive(C, T, { use: 0.95 }); const slow = { g: 0.94, vmin: [26.5, 24.5, 23.5], brake: [91, 91, 91] };
+    const full = drive(C, T, Object.assign({ use: 0.95 }, slow)).result, less = drive(C, T, Object.assign({ use: 0.85 }, slow)).result;
+    ok('worn tyres, all of the grip used: no card', full.top.length === 0 && full.zones.some(z => z.tyres), full.top.map(z => [z.time, z.effort]));
+    ok('...same speeds with grip to spare: that is a mistake', less.top.length > 0 && less.top[0].evidence.some(e => e.kind === 'vmin' && !e.good), less.zones.map(z => [z.time, z.effort]));
+    const B = fresh(st).C.refs().soft; ok('...and it survives saving', B && Math.abs(B.trace.u[300] - 0.95) < 0.006, B && B.trace.u[300]);
+    const d = JSON.parse(st.m['outlap_coach:test']), raw = atob(d.refs.soft.data); let old = ''; for (let i = 0; i < raw.length; i += 12) old += raw.slice(i, i + 11); d.refs.soft.data = btoa(old); st.m['outlap_coach:test'] = JSON.stringify(d);
+    const O = fresh(st), o = O.C.refs().soft; ok('a lap saved by an older build still loads', !!o && o.trace.u[300] === 0 && Math.abs(o.time - d.refs.soft.time) < 1e-9); }
   // 6% less grip, driven exactly as 6% less grip allows
   const k = Math.sqrt(0.94);
   r = drive(C, T, { g: 0.94, vmin: BASE.vmin.map(v => v * k), brake: BASE.brake.map((b, i) => b / 0.94) }, { compound: 'hard' }).result;

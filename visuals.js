@@ -263,7 +263,7 @@ const VIS = (function () {
   // map, and nothing behind you was ever skipped.
   function chunkInstances(grp) {
     const list = []; grp.traverse(o => { if (o.isInstancedMesh && !o.userData.still && !o.userData.dist && o.count > 6) list.push(o); });
-    const m = new THREE.Matrix4(), p = new THREE.Vector3(), c = new THREE.Color(), S = new THREE.Vector3(), q = new THREE.Quaternion(), casters = [];
+    const m = new THREE.Matrix4(), p = new THREE.Vector3(), c = new THREE.Color(), S = new THREE.Vector3(), q = new THREE.Quaternion(), casters = [], far = grp.userData.far = [];
     for (const o of list) {
       const cells = new Map(); o.geometry.computeBoundingSphere(); const br = o.geometry.boundingSphere.radius + o.geometry.boundingSphere.center.length();
       for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, m); m.decompose(p, q, S); const k = Math.floor(p.x / 200) + '_' + Math.floor(p.z / 200); let a = cells.get(k); if (!a) cells.set(k, a = { i: [], box: new THREE.Box3(), s: 0 }); a.i.push(i); a.box.expandByPoint(p); a.s = Math.max(a.s, S.x, S.y, S.z); }
@@ -271,7 +271,7 @@ const VIS = (function () {
         const g = new THREE.BufferGeometry(); for (const n in o.geometry.attributes) g.setAttribute(n, o.geometry.attributes[n]); if (o.geometry.index) g.setIndex(o.geometry.index);
         const sp = a.box.getBoundingSphere(new THREE.Sphere()); sp.radius += br * a.s; g.boundingSphere = sp;
         const n = new THREE.InstancedMesh(g, o.material, a.i.length); a.i.forEach((i, j) => { o.getMatrixAt(i, m); n.setMatrixAt(j, m); if (o.instanceColor) { o.getColorAt(i, c); n.setColorAt(j, c); } });
-        n.castShadow = !!o.userData.tree; n.receiveShadow = o.receiveShadow; n.matrixAutoUpdate = false; if (o.userData.tree) casters.push(n); o.parent.add(n);
+        n.castShadow = !!o.userData.tree; n.receiveShadow = o.receiveShadow; n.matrixAutoUpdate = false; if (o.userData.tree) casters.push(n); if (n.material.fog !== false) far.push([n, sp]); o.parent.add(n);
       });
       o.parent.remove(o);
     }
@@ -300,9 +300,18 @@ const VIS = (function () {
       const used = new Set(twin.values());
       kill.forEach(o => { o.parent.remove(o); o.geometry.dispose(); [].concat(o.material).forEach(m => { if (!used.has(m)) m.dispose(); }); });
       B.forEach(b => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2));
-        const o = new THREE.Mesh(g, b.m); o.castShadow = b.cast; o.receiveShadow = b.rec; o.matrixAutoUpdate = false; grp.add(o); });
+        const o = new THREE.Mesh(g, b.m); o.castShadow = b.cast; o.receiveShadow = b.rec; o.matrixAutoUpdate = false; grp.add(o); if (b.m.fog !== false && grp.userData.far) { g.computeBoundingSphere(); grp.userData.far.push([o, g.boundingSphere]); } });
       return [kill.length, B.size];
     } catch (e) { console.warn('[visuals] join', e); return [0, 0]; }
+  }
+
+  // ---------- what the rain hides ----------
+  // Heavy rain pulls the fog in to a few hundred metres. Scenery wholly behind it is
+  // already the colour of the fog: don't draw it. In clear weather everything is drawn.
+  function hideFar(grp, cam, fog) {
+    const u = grp && grp.userData; if (!u || !u.far || !fog) return; const near = fog.far < 1000, R = fog.far * 1.04 + 10;
+    if (!near && !u._hid) return; u._hid = near;
+    for (const [o, s] of u.far) o.visible = !near || Math.hypot(s.center.x - cam.x, s.center.z - cam.z) - s.radius < R;
   }
 
   function reset() { wetMats = []; }
@@ -315,5 +324,5 @@ const VIS = (function () {
     }
   }
 
-  return { lin, mix, ss, clamp, U, patch, wet, water, drown, sky, lightFor, GRADES, gradeFor, makeSpray, makeTail, glowPoints, beams, joinStatic, reset, update };
+  return { lin, mix, ss, clamp, U, patch, wet, water, drown, sky, lightFor, GRADES, gradeFor, makeSpray, makeTail, glowPoints, beams, joinStatic, hideFar, reset, update };
 })();

@@ -115,11 +115,12 @@ loop, so the game works fine without it.
 
 ## Tech notes
 
-- **Three.js r128** with a post-processing pipeline (SSAO, bloom, speed blur),
-  ACES filmic tone mapping and image-based lighting.
+- **Three.js r128** with a post-processing pipeline (bloom, speed blur),
+  ACES filmic tone mapping and image-based lighting. Served from `vendor/three`
+  (MIT licence), so the game needs no other site to run.
 - **Procedural everything** — track meshes, car models, textures, sky and all
   audio are generated at runtime. No downloaded art assets.
-- **Adaptive quality** — pixel ratio steps down, then SSAO, then bloom if the
+- **Adaptive quality** — pixel ratio steps down, then bloom if the
   frame rate drops, so it holds 60fps on modest hardware.
 - **Web Audio** — engine note synthesised from a harmonic stack with
   downshift barks, tyre scrub, kerb rumble and doppler overtakes.
