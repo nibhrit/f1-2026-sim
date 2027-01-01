@@ -307,7 +307,7 @@ const GFX = (() => {
       const r = snapCap(Math.min(med, 250));
       capHits[r] = (capHits[r] || 0) + 1;
       if (r > g.cap && capHits[r] >= 3) { g.cap = r; g.maxSeen = med; }
-      window1(avg, G.state === 'driving' && G.simTime > 2);
+      window1(avg, (G.state === 'driving' && G.simTime > 2) || G.state === 'replay');
       g.winN = 0; g.winT = 0;
     }
   };
@@ -468,6 +468,7 @@ function focusHead(s) {
 // seat with your name, code and number laid over it (the shared driver list is
 // never changed); CR.on says whether Season mode is running for the career.
 const CR = { on: false, me: null, prev: null, warn: '' };
+const HAS_REPLAY = typeof REPLAY !== 'undefined' && typeof REPLAYUI !== 'undefined';
 const HAS_CAREER = typeof CAREER !== 'undefined' && typeof CAREERUI !== 'undefined';
 function playerDriver() { return (CR.on && CR.me) || DRIVERS.find(d => d.player) || DRIVERS[0]; }
 function driverById(id) { return CR.on && CR.me && CR.me.id === id ? CR.me : DRIVERS.find(d => d.id === id); }
@@ -634,6 +635,7 @@ window.addEventListener('keydown', e => {
     const z = MAP_ZOOMS[G.mapZoom];
     showBanner(z === 1 ? 'MAP: FULL CIRCUIT' : 'MAP ZOOM ' + z + '×', 1.2, '#6fa0ff');
   }
+  if (G.state === 'replay') return;      // (the replay has its own keys: replayui.js)
   if (e.code === 'Escape') {
     if (HAS_COACH && !screens.coach.classList.contains('hidden')) COACHUI.goBack();
     else if (G.state === 'driving' || G.state === 'paused') togglePause();
@@ -865,6 +867,9 @@ function engineerCycle(to) { if (typeof ENGINEER === 'undefined') { AUDIO.setRad
   const gfxLabel = () => { if (gb) { gb.textContent = 'GRAPHICS ' + GFX.mode.toUpperCase(); gb.classList.toggle('selected', GFX.mode !== 'auto'); } };
   if (gb) gb.addEventListener('click', () => { GFX.setMode(({ auto: 'sharp', sharp: 'smooth', smooth: 'auto' })[GFX.mode]); gfxLabel(); });
   gfxLabel();
+  const rb = document.getElementById('as-replay'), rpLabel = () => { if (rb) { rb.textContent = 'REPLAYS ' + recMode.toUpperCase(); rb.classList.toggle('selected', recMode !== 'off'); } };
+  if (rb) rb.addEventListener('click', () => { recSetMode(({ on: 'light', light: 'off', off: 'on' })[recMode]); rpLabel(); });
+  setTimeout(rpLabel, 0);      // (the setting is read further down)
   // music / sound switches (menu + pause)
   const audioLabels = () => {
     const m = document.getElementById('as-music'), sd = document.getElementById('as-sound'), m2 = document.getElementById('btn-music2');
@@ -1192,6 +1197,7 @@ function teardownSession() {
   document.body.classList.remove('picking');
   if (HAS_COACH) { COACH.stop(); COACHUI.clearGhost(scene); COACHUI.clearTip(); }
   if (G.endTimer) { clearTimeout(G.endTimer); G.endTimer = null; }
+  if (HAS_REPLAY) recDrop();
   if (G.trackGroup) { scene.remove(G.trackGroup); disposeGroup(G.trackGroup); G.trackGroup = null; }
   G.cars.forEach(c => { scene.remove(c.mesh); disposeGroup(c.mesh); });
   G.cars = [];
@@ -1611,7 +1617,7 @@ function updateRain(dt) {
   const wet = (G.weather && G.weather.wetness) || 0;
   const mat = rainMesh.material;
   mat.opacity = wet > 0.05 ? Math.min(0.9, 0.2 + wet*0.8) : 0;
-  rainMesh.visible = G.state === 'driving' && mat.opacity > 0.02;
+  rainMesh.visible = (G.state === 'driving' || G.state === 'replay') && mat.opacity > 0.02;
   if (!rainMesh.visible) return;
   const pos = rainMesh.geometry.attributes.position.array;
   const vel = rainMesh.userData.vel;
@@ -1750,7 +1756,7 @@ function updateDust(dt) {
     dust.material.uniforms.color.value.setHex(th.dust != null ? th.dust : 0xa89a80).multiplyScalar(th.night ? 0.6 : 1);
     u.life.fill(0); u.max.fill(0);
   }
-  const live = G.state === 'driving' || G.state === 'countdown';
+  const live = G.state === 'driving' || G.state === 'countdown' || G.state === 'replay';
   if (!live || !u.on || dt <= 0) { dust.visible = false; return; }
   dt = Math.min(dt, 0.05);
   const pos = dust.geometry.attributes.position.array, al = dust.geometry.attributes.alpha.array, sz = dust.geometry.attributes.size.array;
@@ -1805,6 +1811,15 @@ buildDust();
 
 const QUALI_TIME = 300; // qualifying session length in seconds (F1-style clock)
 
+// the circuit, its light and its scenery (a session or a replay)
+function openTrack() {
+  G.track = new TrackData(G.trackDef);
+  G.track.computeDrsZones(G.trackDef.drs || 2);
+  applyTheme(G.trackDef.theme);
+  setupEnvironment(G.trackDef.theme);
+  G.trackGroup = buildTrackScene(G.track, scene, G.trackDef.theme);
+}
+
 function startSession() {
   teardownSession();
   applyRacePrefs();   // the saved settings — restoreRace() overrides for a resumed race
@@ -1819,11 +1834,7 @@ function startSession() {
   banner.style.display = 'none';
   lightsEl.style.display = 'none';
 
-  G.track = new TrackData(G.trackDef);
-  G.track.computeDrsZones(G.trackDef.drs || 2);
-  applyTheme(G.trackDef.theme);
-  setupEnvironment(G.trackDef.theme);
-  G.trackGroup = buildTrackScene(G.track, scene, G.trackDef.theme);
+  openTrack();
   drawMinimapBase(G.track, $('minimap-canvas'));
 
   G.simTime = 0;
@@ -3290,6 +3301,7 @@ function endRace() {
   });
   const rows = cls.map(r => r.src._car);
   const winner = rows[0];
+  if (HAS_REPLAY) recFinish(cls);
   // Sanity check: the car that took the chequered flag first must be the
   // winner unless a time penalty, a disqualification or fewer laps put it
   // behind. If not, something upstream went wrong — keep a record of every
@@ -3552,6 +3564,7 @@ function showResults(title, rows, nextLabel) {
   } else {
     nextBtn.classList.add('hidden');
   }
+  if (HAS_REPLAY) REPLAYUI.button(G.mode === 'race');
   showScreen('results');
   showMyRow(tbl);
 }
@@ -4348,9 +4361,10 @@ function psRender() {
   const all = psAll();
   if (PS.view === 'list') {
     $('ps-head').textContent = 'Records and statistics';
-    psTabs([['seasons', 'Seasons'], ['totals', 'Totals'], ['laps', 'Lap records']], PS.home, k => { PS.home = k; psRender(); });
-    $('ps-sub').textContent = PS.home === 'laps' ? 'Your quickest lap at each circuit, any mode' : PS.home === 'totals' ? 'Every season on this device' : all.length ? 'Open a season for every round\'s qualifying and race' : '';
+    psTabs([['seasons', 'Seasons'], ['totals', 'Totals'], ['laps', 'Lap records']].concat(HAS_REPLAY ? [['replays', 'Replays']] : []), PS.home, k => { PS.home = k; psRender(); });
+    $('ps-sub').textContent = PS.home === 'replays' ? 'Your last ' + REPLAYUI.store.lim.keep + ' races, kept on this device' : PS.home === 'laps' ? 'Your quickest lap at each circuit, any mode' : PS.home === 'totals' ? 'Every season on this device' : all.length ? 'Open a season for every round\'s qualifying and race' : '';
     if (PS.home === 'laps') { psLaps(); return; }
+    if (PS.home === 'replays') { REPLAYUI.list(body, () => PS.view === 'list' && PS.home === 'replays'); return; }
     if (PS.home === 'totals') { psTotals(all); return; }
     if (!all.length) { body.innerHTML = '<div class="ps-empty">No seasons yet. Finish a round in Season mode and it will be kept here — qualifying and race, every round.</div>'; return; }
     all.forEach(x => {
@@ -6461,6 +6475,7 @@ function resolveCollisions() {
         const aiOnly = !playerHit;
         if (closeV > 7 && dmgReady) {
           rear.dmgCd = front.dmgCd = 0.6;   // seconds
+          if (HAS_REPLAY) recContact(i, j, closeV);
           rear.lastImpact = Math.max(rear.lastImpact, closeV);
           front.lastImpact = Math.max(front.lastImpact, closeV);
           if (aiOnly) {
@@ -6590,7 +6605,8 @@ function frame(now) {
   const rawDt = Math.max(0, Math.min(0.1, (now - lastT)/1000));   // (never negative: lastT is reset mid-frame at a session start)
   lastT = now;
   GFX.tick(rawDt);
-  if (G.state !== 'driving') {
+  const replaying = G.state === 'replay';
+  if (G.state !== 'driving' && !replaying) {
     if (rainMesh) rainMesh.visible = false;
     AUDIO.update(null, rawDt, null, false); // silence engine on pause/menu/results
     // (the studio draws itself). Paused: the same graded picture you were driving in
@@ -6598,6 +6614,8 @@ function frame(now) {
     return;
   }
 
+  if (replaying) replayFrame(rawDt);
+  else {
   acc += rawDt;
   while (acc >= FIXED) {
     // remember where every car was before this physics step, so the frame can
@@ -6623,10 +6641,11 @@ function frame(now) {
   }
   // the AI's qualifying laps are driven in the background, a slice per frame
   if (typeof racingLineUpdate === 'function') racingLineUpdate();
+  if (HAS_COACH) coachFrame(alpha);
+  }
 
   // visuals
-  const trk = G.track;
-  if (HAS_COACH) coachFrame(alpha);
+  const trk = G.track, simDt = replaying ? rawDt * (RP.playing ? RP.speed : 0) : rawDt;      // (a paused replay's wheels and spray stand still)
   G.cars.forEach(c => {
     const p = c.view || c.phys;        // interpolated pose for drawing
     // Ride height follows whatever the car is actually on. surfaceY only knows
@@ -6671,7 +6690,7 @@ function frame(now) {
     c.mesh.rotation.z = c._visR;
     // wheels: real rate at low speed, capped + smeared/streaked above ~30 km/h
     // (see spinWheels — BUILD 134)
-    spinWheels(c, c.mesh, p.speed, rawDt);
+    spinWheels(c, c.mesh, p.speed, simDt);
     const w = c.mesh.userData.wheels;
     w.fl.rotation.y = p.steer*0.35; w.fr.rotation.y = p.steer*0.35;
     // sidewall band shows the compound actually fitted (updates after a stop)
@@ -6724,7 +6743,7 @@ function frame(now) {
       if (c._lit !== lit) { c._lit = lit; c.mesh.userData.brakeLight.color.setHex(lit ? 0xff2414 : 0x4a0a0a); }
       // brake discs: heat up with speed and pedal, cool over a second or two
       const D = c.mesh.userData.brakeDisc;
-      if (D) { const h = c._bHeat = Math.max(0, Math.min(1, (c._bHeat || 0) + rawDt * (p.brake * Math.min(1, p.speed / 60) * 1.6 - 0.45))); D.emissiveIntensity = h * h * 2.2; }
+      if (D) { const h = c._bHeat = Math.max(0, Math.min(1, (c._bHeat || 0) + simDt * (p.brake * Math.min(1, p.speed / 60) * 1.6 - 0.45))); D.emissiveIntensity = h * h * 2.2; }
     }
     if (c.mesh.userData.drsFlap) {
       // flap swings up when DRS is open
@@ -6735,20 +6754,19 @@ function frame(now) {
     }
   });
 
-  updateCamera(rawDt);
-  padRumble();
+  if (replaying) replayCamera(rawDt); else { updateCamera(rawDt); padRumble(); }
   if (G.player) { const v = G.player.view || G.player.phys; updateSunRig(v.x, v.z, G.player.mesh.position.y, v.heading); }
   VIS.update(G.simTime, (G.weather && G.weather.wetness) || 0, G._night);
   if (G.trackGroup && G.trackGroup.userData.dome) G.trackGroup.userData.dome.position.set(camera.position.x, 0, camera.position.z);
-  updateRain(rawDt);
-  updateEffects(rawDt);
-  updateDust(rawDt);
-  updateHUD();
-  updatePitUI();
+  updateRain(simDt);
+  updateEffects(simDt);
+  updateDust(simDt);
+  if (replaying) REPLAYUI.frame();
+  else { updateHUD(); updatePitUI(); }
 
   // audio
   // (no engine under a red flag: the race is frozen and the cars are in the pit lane)
-  AUDIO.update(G.player && G.player.phys, rawDt, G.cars, G.state === 'driving' && !(G.rc && G.rc.mode === 'red'));
+  AUDIO.update(G.player && G.player.phys, rawDt, G.cars, (G.state === 'driving' && !(G.rc && G.rc.mode === 'red')) || (replaying && RP.playing && RP.speed <= 1 && !G.player.retired));
   // overtake whoosh: passing close to another car at a speed difference
   if (G.player && G.state === 'driving') {
     const pp = G.player.phys;
@@ -6767,7 +6785,7 @@ function frame(now) {
     }
   }
   // kerb rumble: rapid soft ticks while riding a kerb
-  if (G.player && G.player.phys.onKerb && G.player.phys.speed > 12) {
+  if (!replaying && G.player && G.player.phys.onKerb && G.player.phys.speed > 12) {
     G.kerbT = (G.kerbT || 0) - rawDt;
     if (G.kerbT <= 0) {
       AUDIO.crash(0.06);
@@ -6775,7 +6793,7 @@ function frame(now) {
     }
   }
   G.crashCd = Math.max(0, (G.crashCd||0) - rawDt);
-  if (G.player && G.player.phys.wallHit > 0.2 && G.crashCd <= 0) {
+  if (!replaying && G.player && G.player.phys.wallHit > 0.2 && G.crashCd <= 0) {
     AUDIO.crash(G.player.phys.wallHit);
     G.crashCd = 0.4;
   }
@@ -7768,7 +7786,125 @@ function stepSim(dt) {
   // stewards: decay contact cooldowns, monitor track limits
   for (const c of G.cars) { if (c.contactCd > 0) c.contactCd -= dt; if (c.phys.dmgCd > 0) c.phys.dmgCd -= dt; }
   checkTrackLimits(dt);
+  if (HAS_REPLAY && started && G.mode === 'race') recStep();
 }
+
+// ---------- race replay (BUILD 154: replay.js, replayui.js) ----------
+// Recording: after each physics step of a race, a snapshot if one is due. The
+// recorder only ever reads the cars. Playing: the recorded poses go into the
+// same car objects the race draws from, so tyres, lights, spray, rain and the
+// cameras are the race's own. Nothing here touches results, points or saves.
+const REC_KEY = 'outlap_replay';
+let recMode = (() => { let m = null; try { m = localStorage.getItem(REC_KEY); } catch (e) {} return ['on', 'light', 'off'].includes(m) ? m : LOWQ ? 'light' : 'on'; })();
+const REC = { r: null, off: false, cars: [], env: {}, sc: {}, last: null, saving: null, note: '' };
+function recSetMode(m) { recMode = m; try { localStorage.setItem(REC_KEY, m); } catch (e) {} if (m === 'off') recDrop(true); }
+function recDrop(all) { REC.r = null; REC.off = false; if (all) REC.last = null; }
+const recSnap = (c, o) => { const p = c.phys, t = G.track, k = p.trackIdx || 0;
+  // (race distance moves in steps of a track sample, 1.6 m or so: add how far past the sample the car is)
+  const past = (p.x - t.px[k]) * t.tx[k] + (p.z - t.pz[k]) * t.tz[k];
+  o.x = p.x; o.z = p.z; o.dist = p.totalDist + Math.max(-2, Math.min(2, past || 0)); o.h = p.heading; o.v = p.speed; o.steer = p.steer; o.thr = p.throttle; o.brk = p.brake; o.comp = p.compound; o.drs = p.drsOpen;
+  o.inPit = !!c.pitState; o.stop = c.pitState === 'stopped'; o.ret = c.retired; o.fin = c.finished; o.hid = c.retired && G.simTime - (c.retireAt || 0) > 2.5; o.off = p.offTrack; o.wing = p.dmgWing;
+  o.spun = Math.abs(p.speed) > 3 && t.tx[k] * Math.sin(p.heading) + t.tz[k] * Math.cos(p.heading) < -0.2; return o; };
+function recStart() {
+  REC.last = null; REC.note = '';
+  const cars = G.cars.map(c => { const d = c.driver, o = {}; for (const k in d) if (typeof d[k] !== 'function' && typeof d[k] !== 'object') o[k] = d[k];
+    return { id: d.id, code: tagOf(d.id), name: d.name, team: d.team, me: !!d.player, driver: o }; });
+  REC.r = new REPLAY.Recorder({ id: 'r' + Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36), when: Date.now(), track: G.trackDef.id, gp: G.trackDef.gp, laps: G.raceLaps, L: G.track.length,
+    kind: CR.on ? 'career' : G.seasonActive ? 'season' : G.raceType === 'h2h' ? 'h2h' : 'race', season: G.seasonActive && G.seasonData ? { num: G.seasonData.num, round: G.seasonData.round + 1 } : null, cars }, REPLAY.CFG[recMode]);
+  REC.cars = G.cars.map(() => ({}));
+}
+function recStep() {
+  if (REC.off || G.endedRace) return;
+  if (!REC.r) { if (recMode === 'off' || !G.cars.length) { REC.off = true; return; } try { recStart(); } catch (e) { console.warn('[replay] not recording', e); REC.off = true; return; } }
+  const r = REC.r, t = G.simTime;
+  for (let i = 0; i < G.cars.length; i++) { const c = G.cars[i], p = c.phys; if (p.wallHit > 0.15 && !c.retired && !c.pitState) r.event('wall', t, { a: i, v: Math.min(1, p.wallHit * Math.abs(p.speed) / 30), lap: Math.max(1, p.lap) }); }
+  if (!r.due(t)) return;
+  for (let i = 0; i < G.cars.length; i++) recSnap(G.cars[i], REC.cars[i]);
+  const e = REC.env, sc = G.rc && G.rc.sc; e.wet = G.weather.wetness; e.rain = !!G.weather.raining; e.rc = (G.rc && G.rc.mode) || 'green'; e.sc = null;
+  if (sc) { const q = sc.phys, o = e.sc = REC.sc; o.x = q.x; o.z = q.z; o.dist = q.totalDist; o.h = q.heading; o.v = q.speed; }
+  r.sample(t, REC.cars, e);
+}
+function recContact(i, j, v) { if (REC.r) REC.r.event('contact', G.simTime, { a: i, b: j, v, lap: Math.max(1, Math.min(G.cars[i].phys.lap, G.cars[j].phys.lap)) }); }
+// the race has been classified: close the recording, and save it in the background
+function recFinish(cls) {
+  const r = REC.r; REC.r = null; REC.off = true; if (!r) return;
+  try {
+    const at = new Map(G.cars.map((c, i) => [c, i])), early = !!G.projFromLap;
+    cls.forEach(k => { const c = k.src._car, m = r.meta.cars[at.get(c)]; if (!m) return; m.finishTime = c.finished && c.finishTime != null && c.finishTime <= G.simTime + 0.01 ? c.finishTime : null; m.why = c.retireReason ? c.retireReason.toLowerCase() : null; });
+    const rep = r.finish({ early, results: cls.map((k, i) => ({ id: k.src._car.driver.id, code: tagOf(k.src._car.driver.id), name: k.src._car.driver.name, team: k.src._car.driver.team, me: !!k.src._car.driver.player, st: k.status, text: i === 0 && k.status === 'run' ? fmtTime(k.corrected) : k.text, pen: k.pen || 0 })) });
+    if (!rep) return;
+    REC.last = rep; REC.note = 'saving';
+    REC.saving = REPLAYUI.store.save(rep).then(s => { REC.note = s.ok ? 'saved' : s.full ? 'full' : 'unsaved'; }, () => { REC.note = 'unsaved'; }).then(() => REPLAYUI.button());
+  } catch (e) { console.warn('[replay] not kept', e); REC.last = null; }
+}
+
+// ---- playing ----
+const RP = { p: null, t: 0, playing: false, speed: 1, cam: 'tv', cut: true, was: null, sc: null, stands: null, stand: -1, look: null };
+const RP_CAM = { chase: 0, cockpit: 1, onboard: 2, tv: 3 };
+function replayOpen(rep) {
+  const m = rep.meta, def = TRACKS.find(t => t.id === m.track); if (!def) return 'This circuit is no longer in the game.';
+  const p = new REPLAY.Player(rep);
+  RP.was = { state: G.state, mode: G.mode, trackDef: G.trackDef, simTime: G.simTime, weather: G.weather, rc: G.rc, cam: G.camMode, yellows: G.yellows, track: G.track, started: G.raceStarted, intro: G.intro };
+  teardownSession();
+  G.mode = 'replay'; G.trackDef = def; G.rc = { mode: 'green' }; G.yellows = []; G.intro = null; G.weather = { wetness: 0, raining: false, scenario: 'dry', forecast: 'DRY', _visWet: 0 };
+  openTrack();
+  if (Math.abs(G.track.length - m.L) > 3) { replayClose(); return 'This circuit has been rebuilt since this race, so the replay no longer fits it.'; }
+  m.cars.forEach(c => { const d = Object.assign({}, DRIVERS.find(x => x.id === c.id) || {}, c.driver, { player: c.me });
+    const mesh = buildF1Car(d.team, { helmet: c.me ? (TEAMS[d.team].accent || 0xe10600) : 0xdddddd, cockpit: c.me, driver: d }); scene.add(mesh);
+    G.cars.push({ driver: d, mesh, phys: new CarPhysics(G.track), ai: null, finished: false, retired: false, pitState: null, lapTimes: [] }); });
+  RP.p = p; RP.speed = 1; RP.stands = null; RP.cam = 'tv'; replayFollow(Math.max(0, m.cars.findIndex(c => c.me))); replaySeek(p.from); RP.playing = true;
+  hud.classList.remove('active'); banner.style.display = 'none'; AUDIO.musicDuck(true); document.body.classList.add('replaying');
+  G.state = 'replay'; lastT = performance.now();
+  return null;
+}
+function replayClose() {
+  const w = RP.was; teardownSession(); if (RP.sc) { scene.remove(RP.sc); disposeGroup(RP.sc); RP.sc = null; }
+  RP.p = null; RP.playing = false; RP.was = null; document.body.classList.remove('replaying'); AUDIO.musicDuck(false); G.state = w ? w.state : 'menu';
+  if (w) { G.mode = w.mode; G.trackDef = w.trackDef; G.simTime = w.simTime; G.weather = w.weather; G.rc = w.rc; G.camMode = w.cam; G.yellows = w.yellows; G.track = w.track; G.raceStarted = w.started; G.intro = w.intro; }
+}
+function replayFollow(k) { G.player = G.cars[k]; RP.cut = true; }
+function replaySeek(t) { RP.t = Math.max(RP.p.from, Math.min(RP.p.to, t)); RP.cut = true; spray.clear(); }
+function replayFrame(dt) {
+  if (RP.playing) { RP.t += dt * RP.speed; if (RP.t >= RP.p.to) { RP.t = RP.p.to; RP.playing = false; } }
+  const P = RP.p.seek(RP.t), n = G.track.n; G.simTime = RP.t; G.rc.mode = P.env.rc; G.weather.wetness = P.env.wet; G.weather.raining = P.env.rain;
+  if (Math.abs(G.weather._visWet - P.env.wet) > 0.03 || (RP.cut && G.weather._visWet !== P.env.wet)) { G.weather._visWet = P.env.wet; applyWeatherVisuals(); }
+  for (let i = 0; i < G.cars.length; i++) { const c = G.cars[i], q = P.cars[i], p = c.phys; c.view = null;
+    p.x = q.x; p.z = q.z; p.heading = q.h; p.speed = q.v; p.steer = q.steer; p.throttle = q.thr; p.brake = q.brk; p.compound = q.comp; p.drsOpen = q.drs; p.inPit = q.inPit; p.offTrack = q.off; p.dmgWing = q.wing;
+    p.totalDist = q.dist; p.lapDist = ((q.dist % G.track.length) + G.track.length) % G.track.length; p.trackIdx = G.track.nearest(q.x, q.z, RP.cut ? G.track.idxAtDist(p.lapDist) : p.trackIdx, RP.cut ? 60 : 40);
+    c.pitState = q.stop ? 'stopped' : q.inPit ? 'entering' : null; c.retired = q.ret; c.finished = q.fin; c._inTun = false; c.mesh.visible = !q.hid;
+    if (c === G.player) p._drivetrain(); }
+  if (P.env.sc && !RP.sc) { RP.sc = rcScMesh(); if (RP.sc) scene.add(RP.sc); }
+  if (RP.sc) { RP.sc.visible = P.env.sc; if (P.env.sc) { const k = G.track.nearest(P.sc.x, P.sc.z, G.track.idxAtDist(((P.sc.dist % G.track.length) + G.track.length) % G.track.length), 60); RP.sc.position.set(P.sc.x, G.track.surfaceY(P.sc.x, P.sc.z, k) + 0.05, P.sc.z); RP.sc.rotation.y = P.sc.h; } }
+}
+// Trackside cameras: one every 170 m or so, on the outside of the bend, on
+// the track side of the barrier, so no tree, fence or stand can get in the way. Each holds its place, turns with the car and zooms to keep
+// it the same size, and hands over when the next one is nearer.
+function replayStands() {
+  const t = G.track, n = Math.max(8, Math.round(t.length / 170)), out = [];
+  for (let i = 0; i < n; i++) { const k = t.idxAtDist((i + 0.5) * t.length / n); let c = 0; for (let j = -25; j <= 25; j++) c += t.curv[(k + j + t.n) % t.n];
+    const g = typeof pitLaneGeom === 'function' ? pitLaneGeom(t) : null, s = pitS(t, t.dist[k]), pits = g && s > -60 && s < g.total + 60, side = pits ? -g.side : c > 0 ? 1 : -1, lat = side * (t.wallOff - 0.9), a = t.posAt(k, lat);
+    out.push({ x: a.x, z: a.z, y: Math.max(t.surfaceY(a.x, a.z, k), t.terrainY ? t.terrainY(a.x, a.z) : -1e9) + 3.4, d: t.dist[k] }); }
+  return out;
+}
+// nothing but road and run-off between the two: no barrier, fence, tree or stand
+function replaySees(s, p) {
+  const t = G.track; for (let f = 0.15; f < 0.95; f += 0.16) { const x = p.x + (s.x - p.x) * f, z = p.z + (s.z - p.z) * f, k = t.nearest(x, z, p.trackIdx, 130); if (Math.abs(t.lateral(x, z, k)) > t.wallOff || Math.hypot(x - t.px[k], z - t.pz[k]) > t.wallOff + 1) return false; }
+  return true;
+}
+function replayCamera(dt) {
+  const cut = RP.cut; RP.cut = false; if (!cut && !RP.playing) return;      // paused: the picture holds still
+  if (RP.cam !== 'track') { G.camMode = RP_CAM[RP.cam]; updateCamera(cut ? 1 : dt * (RP.playing ? Math.max(1, RP.speed) : 1)); return; }
+  G.camMode = 3; if (!RP.stands) RP.stands = replayStands();
+  const c = G.player, p = c.phys, L = G.track.length, gap = s => { const d = Math.abs(s.d - p.lapDist) % L; return Math.min(d, L - d); };
+  // the nearest one that can see the car along the road (at a hairpin the nearest may be across the infield)
+  let k = RP.stand; const keep = !cut && k >= 0 && k < RP.stands.length && gap(RP.stands[k]) < 170 && replaySees(RP.stands[k], p), better = RP.stands.map((s, i) => [gap(s), i]).sort((a, b) => a[0] - b[0]).slice(0, 5);
+  if (!keep || gap(RP.stands[k]) > better[0][0] + 30) { const v = better.find(b => replaySees(RP.stands[b[1]], p)); if (v) { if (v[1] !== k) { RP.stand = k = v[1]; RP.look = null; } } else if (!keep) { RP.stand = -1; updateCamera(cut || k >= 0 ? 1 : dt); return; } }
+  const s = RP.stands[k], y = c.mesh.position.y + 0.6; if (!RP.look) RP.look = new THREE.Vector3(p.x, y, p.z); else RP.look.lerp(camTmp.set(p.x, y, p.z), 1 - Math.exp(-dt * 14 * Math.max(1, RP.speed)));
+  camera.position.set(s.x, s.y, s.z); camera.up.set(0, 1, 0); camera.lookAt(RP.look);
+  const d = camera.position.distanceTo(RP.look); camera.fov = Math.max(7, Math.min(58, 2 * Math.atan(6.5 / d) * 180 / Math.PI)); camera.near = NEAR_DEFAULT; camera.updateProjectionMatrix();
+}
+if (HAS_REPLAY) REPLAYUI.init({ RP, REC, open: replayOpen, close: replayClose, follow: replayFollow, seek: replaySeek, swatch: teamSwatch, time: fmtTime, mode: () => recMode,
+  show: showScreen, lowq: LOWQ, tracks: id => TRACKS.find(t => t.id === id), followed: () => G.cars.indexOf(G.player) });
 
 // keep simulation alive when tab is hidden (rendering stays paused)
 let bgLast = performance.now();
@@ -7787,6 +7923,6 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => radioCall(id, null, t), call: HAS_ENG ? radioCall : null };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 153' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 154' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
 window.OUTLAP_READY = true;      // (index.html shows a message if this line is never reached)
 })();

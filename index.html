@@ -648,7 +648,7 @@
   body.short #pit-ui .pu-box { padding:8px 18px; }
   body.short #pit-stationary { font-size:30px; }
 </style>
-<link rel="stylesheet" href="ui.css?v=153">
+<link rel="stylesheet" href="ui.css?v=154">
 </head>
 <body>
 <canvas id="game-canvas" role="img" aria-label="The race, in 3D"></canvas>
@@ -729,6 +729,7 @@
       <h3>Graphics and controls</h3>
       <div class="opts">
         <button class="btn small" id="as-gfx" title="AUTO adapts to your device · SHARP = best looks · SMOOTH = best frame rate">GRAPHICS AUTO</button>
+        <button class="btn small" id="as-replay" title="Record races to watch again · LIGHT = half the detail, for slower devices · OFF = nothing recorded">REPLAYS ON</button>
         <button class="btn small touch-only" id="as-controls" onclick="window.OUTLAP_OPEN_CONTROLS&&OUTLAP_OPEN_CONTROLS()">CONTROLS</button>
         <button class="btn small pad-only selected" id="as-pad-rumble" title="Controller vibration on kerbs, lock-ups and contact">PAD RUMBLE ON</button>
         <button class="btn small pad-only" id="as-pad-steer" title="SOFT = gentle near the centre · SHARP = direct">PAD STEERING NORMAL</button>
@@ -825,6 +826,7 @@
   <div class="screen-sub" id="results-pace"></div>
   <div class="menu-box">
     <button class="btn accent hidden" id="btn-next">Continue</button>
+    <button class="btn hidden" id="btn-replay">Watch replay<small id="btn-replay-sub"></small></button>
     <button class="btn" id="btn-coach">Driving analysis</button>
     <button class="btn" id="btn-restart">Restart session</button>
     <button class="btn" id="btn-menu">Main menu</button>
@@ -842,6 +844,38 @@
     <button class="btn accent" id="podium-continue">Continue</button>
   </div>
 </div>
+
+<!-- RACE REPLAY (replay.js, replayui.js) -->
+<section id="replay" class="hidden" aria-label="Race replay">
+  <header class="rp-top">
+    <button class="back-link" id="rp-back">&larr; Back</button>
+    <div class="rp-title"><h2 id="rp-gp"></h2><span id="rp-lap"></span><b id="rp-flag" class="hidden"></b></div>
+    <button class="btn small" id="rp-panel-btn" aria-expanded="true" aria-controls="rp-panel">Highlights</button>
+  </header>
+  <ol id="rp-order" aria-label="Running order. Choose a driver to follow"></ol>
+  <aside id="rp-panel" aria-label="Highlights and summary">
+    <div class="seg" id="rp-tabs"><button class="btn small selected" data-tab="top">Highlights</button><button class="btn small" data-tab="all">All events</button><button class="btn small" data-tab="sum">Summary</button></div>
+    <div id="rp-list" tabindex="0"></div>
+  </aside>
+  <div class="rp-bar">
+    <div id="rp-now" aria-live="polite"></div>
+    <div class="rp-line"><span id="rp-t0">0:00</span>
+      <div id="rp-track"><div id="rp-marks"></div><input type="range" id="rp-seek" min="0" max="1000" step="1" value="0" aria-label="Time in the race"></div>
+      <span id="rp-t1">0:00</span></div>
+    <div class="rp-ctl">
+      <div class="rp-btns">
+        <button class="btn small" id="rp-restart" title="From the start (Home)" aria-label="From the start">&#x23EE;&#xFE0E;</button>
+        <button class="btn small" id="rp-prev" title="Previous event (P)">&lsaquo; Event</button>
+        <button class="btn accent" id="rp-play" title="Play or pause (Space)">Pause</button>
+        <button class="btn small" id="rp-next" title="Next event (N)">Event &rsaquo;</button>
+      </div>
+      <div class="seg" id="rp-speed" role="group" aria-label="Speed"><button class="btn small" data-v="0.5">0.5x</button><button class="btn small selected" data-v="1">1x</button><button class="btn small" data-v="2">2x</button><button class="btn small" data-v="4">4x</button></div>
+      <div class="seg" id="rp-cam" role="group" aria-label="Camera"><button class="btn small selected" data-v="tv">Broadcast</button><button class="btn small" data-v="track">Trackside</button><button class="btn small" data-v="chase">Chase</button><button class="btn small" data-v="onboard">Onboard</button><button class="btn small" data-v="cockpit">Cockpit</button></div>
+      <label class="rp-who">Follow <select id="rp-driver"></select></label>
+    </div>
+  </div>
+</section>
+<div id="rp-load" class="hidden" role="status"><div><b id="rp-load-t">Opening the replay</b><p id="rp-load-m"></p><button class="btn accent hidden" id="rp-load-x">Back</button></div></div>
 
 <!-- SEASON STANDINGS -->
 <div id="screen-standings" class="screen hidden">
@@ -1069,7 +1103,7 @@
 
 <!-- shown only if the game couldn't start: says why, and offers another go -->
 <div id="boot-fail" class="hidden" role="alert"><div><h2 id="bf-t">The game didn't load</h2><p id="bf-m"></p><button class="btn accent" id="bf-go">Try again</button></div></div>
-<script src="beta.js?v=153"></script>
+<script src="beta.js?v=154"></script>
 <!-- three.js r128 (MIT, vendor/three/LICENSE), served with the game: nothing it needs comes from another site -->
 <script src="vendor/three/three.min.js"></script>
 <script src="vendor/three/CopyShader.js"></script>
@@ -1081,33 +1115,35 @@
 <script src="vendor/three/MaskPass.js"></script>
 <script src="vendor/three/ShaderPass.js"></script>
 <script src="vendor/three/UnrealBloomPass.js"></script>
-<script src="tiltmath.js?v=153"></script>
-<script src="gamepad.js?v=153"></script>
-<script src="touch.js?v=153"></script>
-<script src="trackdata.js?v=153"></script>
-<script src="tracks.js?v=153"></script>
-<script src="audio.js?v=153"></script>
-<script src="visuals.js?v=153"></script>
-<script src="carmodel.js?v=153"></script>
-<script src="elevations.js?v=153"></script>
-<script src="trackbuilder.js?v=153"></script>
-<script src="pitlane.js?v=153"></script>
-<script src="scenery.js?v=153"></script>
-<script src="racelines.js?v=153"></script>
-<script src="racingline.js?v=153"></script>
-<script src="physics.js?v=153"></script>
-<script src="personality.js?v=153"></script>
-<script src="ai.js?v=153"></script>
-<script src="rules.js?v=153"></script>
-<script src="racecontrol.js?v=153"></script>
-<script src="globe.js?v=153"></script>
-<script src="coach.js?v=153"></script>
-<script src="coachui.js?v=153"></script>
-<script src="career.js?v=153"></script>
-<script src="careerui.js?v=153"></script>
-<script src="engineer.js?v=153"></script>
-<script src="homeui.js?v=153"></script>
-<script src="main.js?v=153"></script>
+<script src="tiltmath.js?v=154"></script>
+<script src="gamepad.js?v=154"></script>
+<script src="touch.js?v=154"></script>
+<script src="trackdata.js?v=154"></script>
+<script src="tracks.js?v=154"></script>
+<script src="audio.js?v=154"></script>
+<script src="visuals.js?v=154"></script>
+<script src="carmodel.js?v=154"></script>
+<script src="elevations.js?v=154"></script>
+<script src="trackbuilder.js?v=154"></script>
+<script src="pitlane.js?v=154"></script>
+<script src="scenery.js?v=154"></script>
+<script src="racelines.js?v=154"></script>
+<script src="racingline.js?v=154"></script>
+<script src="physics.js?v=154"></script>
+<script src="personality.js?v=154"></script>
+<script src="ai.js?v=154"></script>
+<script src="rules.js?v=154"></script>
+<script src="racecontrol.js?v=154"></script>
+<script src="globe.js?v=154"></script>
+<script src="coach.js?v=154"></script>
+<script src="coachui.js?v=154"></script>
+<script src="career.js?v=154"></script>
+<script src="careerui.js?v=154"></script>
+<script src="engineer.js?v=154"></script>
+<script src="homeui.js?v=154"></script>
+<script src="replay.js?v=154"></script>
+<script src="replayui.js?v=154"></script>
+<script src="main.js?v=154"></script>
 <script>
 // Did it start? main.js sets OUTLAP_READY on its last line.
 window.addEventListener('load', function () {

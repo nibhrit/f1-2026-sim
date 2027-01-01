@@ -113,6 +113,12 @@ The game looks for `music.mp3` in the project root and plays it quietly in the
 background. If the file is missing it falls back to an original procedural
 loop, so the game works fine without it.
 
+## Race replay
+
+Every race is recorded on your device. Watch it back from the results or from
+Records and statistics: five cameras, any driver, 0.5x to 4x, and a list of
+highlights to jump to. Details in `docs/REPLAY.md`.
+
 ## Tech notes
 
 - **Three.js r128** with a post-processing pipeline (bloom, speed blur),

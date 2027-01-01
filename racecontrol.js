@@ -560,19 +560,22 @@ function rcScSpawn(G, dist) {
   ai.buildCornerSpeeds(); ai.laneBlend = 1;
   if (typeof aiSkillFromLevel === 'function') ai.setSkill(aiSkillFromLevel(0.7));
   rc.sc = { phys: ph, ai, mesh: null, lap0: Math.floor(dist / L) };
-  const scene = G.__scene;
-  if (scene && typeof THREE !== 'undefined' && THREE.Group) {
-    try {
-      const g = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.9, 4.6), new THREE.MeshLambertMaterial({ color: VIS.lin(0x2a2e36) }));
-      body.position.y = 0.55; g.add(body);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.5, 2.2), new THREE.MeshLambertMaterial({ color: VIS.lin(0x1b1e24) }));
-      roof.position.set(0, 1.2, -0.3); g.add(roof);
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.14, 0.3), new THREE.MeshBasicMaterial({ color: VIS.lin(0xffb000) }));
-      bar.position.set(0, 1.52, -0.3); g.add(bar);
-      scene.add(g); rc.sc.mesh = g; rc.sc.bar = bar;
-    } catch (e) {}
-  }
+  const scene = G.__scene, g = scene ? rcScMesh() : null;
+  if (g) { scene.add(g); rc.sc.mesh = g; rc.sc.bar = g.userData.bar; }
+}
+// what the safety car looks like (also used by the replay)
+function rcScMesh() {
+  if (typeof THREE === 'undefined' || !THREE.Group) return null;
+  try {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.9, 4.6), new THREE.MeshLambertMaterial({ color: VIS.lin(0x2a2e36) }));
+    body.position.y = 0.55; g.add(body);
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.5, 2.2), new THREE.MeshLambertMaterial({ color: VIS.lin(0x1b1e24) }));
+    roof.position.set(0, 1.2, -0.3); g.add(roof);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.14, 0.3), new THREE.MeshBasicMaterial({ color: VIS.lin(0xffb000) }));
+    bar.position.set(0, 1.52, -0.3); g.add(bar);
+    g.userData.bar = bar; return g;
+  } catch (e) { return null; }
 }
 function rcScRemove(G) {
   const rc = G.rc;
