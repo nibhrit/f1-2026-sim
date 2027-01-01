@@ -360,6 +360,16 @@ function tyreTex(blurred) {
   });
 }
 
+// Carbon fibre: a 2x2 twill, just enough light and dark to catch the eye close up.
+function carbonTex() {
+  return _carTex(32, 32, (ctx, w) => {
+    const s = w / 8;
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
+      const v = ((x + y) >> 1) % 2 ? 236 : 176; ctx.fillStyle = 'rgb(' + v + ',' + v + ',' + (v + 6) + ')'; ctx.fillRect(x * s, y * s, s, s);
+    }
+  });
+}
+
 // Steering wheel face: rev-light strip, small display, and the button/rotary
 // cluster painted on rather than modelled, which keeps the part count down.
 function wheelFaceTex(teamKey) {
@@ -414,11 +424,11 @@ function buildCockpitRig(teamKey) {
   mount.add(spin);
   mount.userData.spin = spin;
 
-  const mGrip = new THREE.MeshStandardMaterial({ color: 0x17171b, metalness: 0.25, roughness: 0.62 });
+  const mGrip = new THREE.MeshStandardMaterial({ color: VIS.lin(0x17171b), metalness: 0.25, roughness: 0.62 });
   const mFace = new THREE.MeshStandardMaterial({ map: _shared(teamKey+':face', () => wheelFaceTex(teamKey)), metalness: 0.3, roughness: 0.45 });
-  const mMetal= new THREE.MeshStandardMaterial({ color: 0x8d919c, metalness: 0.85, roughness: 0.3 });
-  const mGlove= new THREE.MeshStandardMaterial({ color: 0x1b1b22, metalness: 0.1, roughness: 0.78 });
-  const mSuit = new THREE.MeshStandardMaterial({ color: TEAMS[teamKey].color, metalness: 0.1, roughness: 0.72 });
+  const mMetal= new THREE.MeshStandardMaterial({ color: VIS.lin(0x8d919c), metalness: 0.85, roughness: 0.3 });
+  const mGlove= new THREE.MeshStandardMaterial({ color: VIS.lin(0x1b1b22), metalness: 0.1, roughness: 0.78 });
+  const mSuit = new THREE.MeshStandardMaterial({ color: VIS.lin(TEAMS[teamKey].color), metalness: 0.0, roughness: 0.8 });
 
   const part = (w,h,d,mat,x,y,z,rz) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
@@ -599,7 +609,7 @@ function buildF1Car(teamKey, opts) {
   const lite = (typeof window !== 'undefined') && ((window.__GFX && window.__GFX.mode === 'smooth') ||
     (typeof document !== 'undefined' && document.body && document.body.classList.contains('touch')));
   const paint = o => lite || !THREE.MeshPhysicalMaterial ? new THREE.MeshStandardMaterial(Object.assign({ metalness: 0.32, roughness: 0.34 }, o))
-    : new THREE.MeshPhysicalMaterial(Object.assign({ metalness: 0.22, roughness: 0.42, clearcoat: 0.4, clearcoatRoughness: 0.1 }, o));
+    : new THREE.MeshPhysicalMaterial(Object.assign({ metalness: 0.08, roughness: 0.5, clearcoat: 1.0, clearcoatRoughness: 0.07 }, o));
   // (BUILD 134: hex colours are sRGB; three r128 takes material.color as
   // linear, so flat-colour parts came out lighter than the same colour in the
   // livery textures — a Ferrari nose read pink, a Red Bull nose pale blue.
@@ -609,25 +619,29 @@ function buildF1Car(teamKey, opts) {
   const mLivery = paint({ map: liveryMain });
   const mPod  = paint({ map: liveryPod });
   const mCover= paint({ map: liveryCover });
-  const mAcc  = new THREE.MeshStandardMaterial({ color: srgb(team.accent), metalness: 0.30, roughness: 0.36 });
-  const mDark = new THREE.MeshStandardMaterial({ color: 0x131318, metalness: 0.2, roughness: 0.7 });
-  const mCarb = new THREE.MeshStandardMaterial({ color: 0x1d1d24, metalness: 0.5, roughness: 0.38 });
-  const mTyre = new THREE.MeshStandardMaterial({ map: _shared('tyre', () => tyreTex(false)), color: 0xffffff, metalness: 0.0, roughness: 0.92 });
-  const mTyreB = new THREE.MeshStandardMaterial({ map: _shared('tyreB', () => tyreTex(true)), color: 0xffffff, metalness: 0.0, roughness: 0.92 });
-  const mRim  = new THREE.MeshStandardMaterial({ color: 0x9a9aa4, metalness: 0.9, roughness: 0.25 });
+  // Values are physical ones: paint and rubber are not metals, bare metal is,
+  // and carbon is a very dark, half-glossy weave (BUILD 151; it was drawn from
+  // an unconverted colour and came out mid grey)
+  const mAcc  = paint({ color: srgb(team.accent) });
+  const mDark = new THREE.MeshStandardMaterial({ color: srgb(0x232429), metalness: 0.0, roughness: 0.72 });
+  const weave = lite ? null : _shared('carbon', carbonTex); if (weave) weave.repeat.set(16, 16);
+  const mCarb = new THREE.MeshStandardMaterial(Object.assign({ color: srgb(0x34363c), metalness: 0.15, roughness: 0.36 }, weave ? { map: weave } : {}));
+  const mTyre = new THREE.MeshStandardMaterial({ map: _shared('tyre', () => tyreTex(false)), color: 0xffffff, metalness: 0.0, roughness: 0.86 });
+  const mTyreB = new THREE.MeshStandardMaterial({ map: _shared('tyreB', () => tyreTex(true)), color: 0xffffff, metalness: 0.0, roughness: 0.80 });
+  const mRim  = new THREE.MeshStandardMaterial({ color: srgb(0xb4b6bd), metalness: 1.0, roughness: 0.28 });
   const mCover2 = new THREE.MeshStandardMaterial({ map: _shared(teamKey+':wheel', () => wheelCoverTex(teamKey)), metalness: 0.65, roughness: 0.35, side: THREE.DoubleSide });
   const mCover2B = new THREE.MeshStandardMaterial({ map: _shared(teamKey+':wheelB', () => wheelCoverTex(teamKey, true)), metalness: 0.65, roughness: 0.35, side: THREE.DoubleSide });
-  const mDisc = new THREE.MeshStandardMaterial({ color: 0x2b2b2f, metalness: 0.35, roughness: 0.65 });
+  // carbon brake discs: they glow when the brakes are hot (main.js sets the heat)
+  const mDisc = new THREE.MeshStandardMaterial({ color: srgb(0x3c3b3a), metalness: 0.1, roughness: 0.6, emissive: srgb(0xff5a1a), emissiveIntensity: 0 });
   const drv = opts.driver || null;
   const mHelm = drv
     ? paint({ map: _shared('helmet:' + _drvKey(drv), () => helmetTex(drv, teamKey)) })
     : new THREE.MeshStandardMaterial({ color: opts.helmet || 0xffffff, metalness: 0.3, roughness: 0.25 });
-  const mVisor = new THREE.MeshStandardMaterial({ color: 0x0b0d12, metalness: 0.75, roughness: 0.08 });
+  const mVisor = new THREE.MeshStandardMaterial({ color: srgb(0x4a4f5c), metalness: 0.9, roughness: 0.08 });    // tinted, mirror-coated; also the wing mirrors' glass
   const mSuit = new THREE.MeshStandardMaterial({ color: srgb(_liv(teamKey).base), metalness: 0.05, roughness: 0.8 });
   const mDecal = drv ? new THREE.MeshStandardMaterial({ map: _shared('decal:' + _drvKey(drv), () => decalTex(drv, teamKey)),
     transparent: true, alphaTest: 0.35, metalness: 0.2, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }) : null;
-  [mBody, mLivery, mPod, mCover, mAcc, mCarb, mRim, mCover2, mCover2B, mHelm, mVisor].forEach(m => { m.envMapIntensity = 0.85; });
-  [mBody, mLivery, mPod, mCover].forEach(m => { m.envMapIntensity = 0.6; });
+  [mBody, mLivery, mPod, mCover, mAcc, mHelm].forEach(m => { m.envMapIntensity = 0.5; m.color.multiplyScalar(0.82); }); mCarb.envMapIntensity = 0.8; mDark.envMapIntensity = 0.6;
 
   function box(w,h,d,mat,x,y,z,rx,ry,rz) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), mat);
@@ -722,7 +736,7 @@ function buildF1Car(teamKey, opts) {
     // mirrors: stalk + shaped housing + glass
     tube([s * 0.34, 0.66, 0.70], [s * 0.52, 0.76, 0.66], 0.012);
     part(_sideProfileGeo([[0.70,0.73],[0.70,0.81],[0.62,0.82],[0.60,0.74]], 0.18, 0.02), mCarb, s * 0.55, 0, 0);
-    box(0.15, 0.06, 0.005, mDark, s * 0.55, 0.775, 0.595);
+    box(0.15, 0.06, 0.005, mVisor, s * 0.55, 0.775, 0.595);
   });
 
   // ---------- floor, edge fences, diffuser ----------
@@ -822,8 +836,26 @@ function buildF1Car(teamKey, opts) {
   g.userData.drsFlap = drsFlap;
   part(_airfoilGeo(0.95, 0.20, 0.10, -0.05), mCarb, 0, 0.58, -2.02, 0.35);        // beam wing
   // rain/brake light (brightens under braking)
-  const brakeLightMat = new THREE.MeshBasicMaterial({ color: 0x661111 });
-  box(0.09, 0.14, 0.03, brakeLightMat, 0, 0.44, -2.16);
+  const brakeLightMat = new THREE.MeshBasicMaterial({ color: srgb(0x5a0d0d), toneMapped: false });
+  box(0.10, 0.15, 0.03, brakeLightMat, 0, 0.44, -2.16);
+  [-1, 1].forEach(s => box(0.022, 0.20, 0.02, brakeLightMat, s * 0.52, 0.86, -2.235));
+  box(0.13, 0.18, 0.02, mCarb, 0, 0.44, -2.148);                                // light housing
+  // brake ducts: the scoops inboard of each wheel
+  [[1.80, 0.63, 0.30], [-1.60, 0.52, 0.30]].forEach(([z, x, y]) => [-1, 1].forEach(s => {
+    box(0.05, 0.26, 0.24, mCarb, s * x, y + 0.04, z); box(0.09, 0.10, 0.12, mDark, s * (x - 0.03), y + 0.10, z + 0.16);
+  }));
+  // your own car, and the garage: the small aero nobody would see on a rival
+  if (opts.cockpit) {
+    [-1, 1].forEach(s => {
+      for (let i = 0; i < 5; i++) box(0.012, 0.05 + i * 0.006, 0.16, mCarb, s * 0.94, 0.17, 0.45 - i * 0.24, 0, s * 0.22);        // floor-edge vanes
+      for (let i = 0; i < 4; i++) box(0.10, 0.012, 0.05, mDark, s * 0.15, 0.93 - i * 0.055, -0.80 - i * 0.15, 0.35, 0, s * -0.55); // cooling louvres
+      for (let i = 0; i < 3; i++) box(0.006, 0.09, 0.30, mCarb, s * (0.30 + i * 0.20), 0.24, 2.40, 0.32);                          // front-wing strakes
+      box(0.010, 0.06, 0.16, mCarb, s * 0.50, 0.70, 0.90, 0, s * 0.3);                                                             // cockpit winglet
+      for (let i = 0; i < 3; i++) box(0.036, 0.012, 0.16, mDark, s * 0.522, 0.72 + i * 0.045, -1.98, 0.3);                         // endplate louvres
+      tube([s * 0.30, 0.50, -1.44], [s * 0.70, 0.36, -1.50], 0.016);                                                               // driveshaft
+    });
+    tube([0, 0.73, 0.98], [0, 0.79, 0.985], 0.006, mDark);                                                                         // pitot
+  }
   g.userData.brakeLight = brakeLightMat;
 
   // ---------- wheels ----------
@@ -842,7 +874,7 @@ function buildF1Car(teamKey, opts) {
     const prof = [[r*0.62,-tw/2],[r-0.055,-tw/2],[r-0.018,-tw/2+0.025],[r-0.002,-tw/2+0.065],
                   [r,-tw/2+0.09],[r,tw/2-0.09],[r-0.002,tw/2-0.065],[r-0.018,tw/2-0.025],[r-0.055,tw/2],[r*0.62,tw/2]]
                  .map(q => new THREE.Vector2(q[0], q[1]));
-    const tyre = new THREE.Mesh(new THREE.LatheGeometry(prof, 28), mTyre);
+    const tyre = new THREE.Mesh(new THREE.LatheGeometry(prof, opts.cockpit ? 44 : 26), mTyre);
     tyre.rotation.z = Math.PI/2;
     tyre.userData.caster = true;
     w.add(tyre);                                   // child 0 — spins
@@ -868,6 +900,9 @@ function buildF1Car(teamKey, opts) {
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(r*0.50, r*0.50, 0.035, 16), mDisc);
     disc.position.y = outer * (tw/2 - 0.03);
     rimGrp.add(disc);
+    if (opts.cockpit) {                                    // wheel nut on the cover
+      const nut = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.034, 0.03, 6), mAcc); nut.position.y = -outer * (tw/2 + 0.026); rimGrp.add(nut);
+    }
     w.add(rimGrp);
 
     // coloured compound band on the outer sidewall (static, reads at speed)
@@ -889,7 +924,8 @@ function buildF1Car(teamKey, opts) {
     ring.position.x = outer * (tw/2 + 0.012);
     w.add(ring);                                   // child 2 — spun by main.js (rotation.z)
     w.userData.ring = ring; w.userData.outer = outer;
-    lodDetail.push(lip, cover, disc, ring);
+    _mergeStatic(rimGrp, new Set([cover, disc]));      // rim, lip and nut turn as one
+    lodDetail.push(cover, disc, ring);
 
     w.position.set(x, r, z);
     g.add(w);
@@ -905,14 +941,13 @@ function buildF1Car(teamKey, opts) {
   // ---------- soft blob shadow ----------
   {
     const stex = _shared('blob', () => _carTex(128, 64, (ctx) => {
-      const grd = ctx.createRadialGradient(64,32,4, 64,32,60);
-      grd.addColorStop(0, 'rgba(0,0,0,0.55)');
-      grd.addColorStop(0.6, 'rgba(0,0,0,0.35)');
-      grd.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = grd;
-      ctx.fillRect(0,0,128,64);
+      // under the floor (long and soft), and darker where each tyre stands
+      const spot = (x, y, rx, ry, a) => { ctx.save(); ctx.translate(x, y); ctx.scale(rx, ry); const q = ctx.createRadialGradient(0, 0, 0.1, 0, 0, 1);
+        q.addColorStop(0, 'rgba(0,0,0,' + a + ')'); q.addColorStop(0.55, 'rgba(0,0,0,' + a * 0.62 + ')'); q.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = q; ctx.fillRect(-1, -1, 2, 2); ctx.restore(); };
+      spot(64, 32, 27, 31, 0.62);
+      [[17, 22], [111, 22], [17, 100], [111, 100]].forEach(([x, y]) => spot(x, y * 0.5 + 1, 15, 7.5, 0.72));
     }));
-    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.2, 5.6),
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(2.35, 5.7),
       new THREE.MeshBasicMaterial({ map: stex, transparent: true, depthWrite: false }));
     shadow.rotation.x = -Math.PI/2;
     shadow.position.y = 0.07;
@@ -928,6 +963,9 @@ function buildF1Car(teamKey, opts) {
   // merged), and the halo strut is rescaled by the cockpit camera.
   _mergeStatic(g, new Set([g.userData.haloStrut]));
   _mergeStatic(fwGrp, new Set());
+  // what a rival 100 m away doesn't need: numbers, visor, suit, small dark parts
+  g.children.forEach(o => { if (o.isMesh && !o.userData.caster && [mDecal, mVisor, mSuit, mDark, mHelm].includes(o.material)) lodDetail.push(o); });
+  g.userData.brakeDisc = mDisc;
 
   // Shadow flags. Everything solid RECEIVES, but only the dozen parts that
   // define the car's silhouette from the sun CAST. A 22-car grid at ~85 parts
@@ -940,6 +978,18 @@ function buildF1Car(teamKey, opts) {
     o.castShadow = !!o.userData.caster && !o.userData.noShadow;
     o.receiveShadow = !(o.userData.noShadow || (m && m.isMeshBasicMaterial));
   });
+
+  // One stand-in casts the whole car's shadow. The dozen real parts did it
+  // before: on a full grid that was over 200 extra draws every frame for the
+  // same shadow. It draws nothing itself.
+  try {
+    g.updateMatrixWorld(true);
+    const P = [], v = new THREE.Vector3();
+    g.traverse(o => { if (!o.isMesh || !o.castShadow) return; o.castShadow = false; const ge = o.geometry, ps = ge.attributes.position, ix = ge.index;
+      for (let i = 0, n = ix ? ix.count : ps.count; i < n; i++) { v.fromBufferAttribute(ps, ix ? ix.getX(i) : i).applyMatrix4(o.matrixWorld); P.push(v.x, v.y, v.z); } });
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); sg.computeBoundingSphere();
+    const sh = new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false })); sh.castShadow = true; sh.renderOrder = -5; g.add(sh); g.userData.shadowBody = sh;
+  } catch (e) { /* stub three.js in tests */ }
 
   // ---------- cockpit rig (player car only) ----------
   // Added after the shadow pass above so it stays out of the shadow maps —

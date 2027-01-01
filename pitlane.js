@@ -58,11 +58,12 @@ function buildPitComplex(track, grp, theme, terrainY) {
   }
 
   // ---- paved surfaces: fast lane + working lane/apron, with a skirt ----
-  const laneMat = new THREE.MeshStandardMaterial({ color: 0x2c2e33, roughness: 0.9, metalness: 0.0, side: THREE.DoubleSide,
+  const laneMat = new THREE.MeshStandardMaterial({ color: VIS.lin(0x2c2e33), roughness: 0.9, metalness: 0.0, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-  const workMat = new THREE.MeshStandardMaterial({ color: night ? 0x33363d : 0x3d4047, roughness: 0.7, metalness: 0.0, side: THREE.DoubleSide,
+  const workMat = new THREE.MeshStandardMaterial({ color: VIS.lin(night ? 0x33363d : 0x3d4047), roughness: 0.7, metalness: 0.0, side: THREE.DoubleSide,
     polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-  const skirtM = new THREE.MeshStandardMaterial({ color: night ? 0x1b1d24 : 0x3f4048, roughness: 0.95, side: THREE.DoubleSide });
+  const skirtM = new THREE.MeshStandardMaterial({ color: VIS.lin(night ? 0x1b1d24 : 0x3f4048), roughness: 0.95, side: THREE.DoubleSide });
+  VIS.wet(laneMat, { dark: 0.5, gloss: 0.22, puddle: 1, env: [0.4, 1.2] }); VIS.wet(workMat, { dark: 0.55, gloss: 0.2, puddle: 1, env: [0.45, 1.2] });
   function ribbon(innerFn, outerFn, mat, lift) {
     const v = [], uv = [], ia = [];
     idxs.forEach((k, i) => {
@@ -104,7 +105,7 @@ function buildPitComplex(track, grp, theme, terrainY) {
   const mv = [], mc = [], mi = [];
   const col = new THREE.Color();
   function quad(p1, p2, p3, p4, hex) {          // corners in order around the quad
-    col.setHex(hex);
+    col.setHex(hex).convertSRGBToLinear();
     const b = mv.length / 3;
     [p1, p2, p3, p4].forEach(p => { mv.push(p.x, p.y + 0.085, p.z); mc.push(col.r, col.g, col.b); });
     mi.push(b, b + 1, b + 2, b, b + 2, b + 3);
@@ -178,7 +179,7 @@ function buildPitComplex(track, grp, theme, terrainY) {
   }
 
   // pit wall: concrete with a debris fence on top, along the straight
-  const concrete = new THREE.MeshStandardMaterial({ color: night ? 0x3a3f50 : 0xc4c8d0, roughness: 0.7, metalness: 0.05 });
+  const concrete = new THREE.MeshStandardMaterial({ color: VIS.lin(night ? 0x3a3f50 : 0xc4c8d0), roughness: 0.7, metalness: 0.05 });
   const fenceTex = canvasTex(64, 64, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h); ctx.strokeStyle = 'rgba(150,158,175,0.55)'; ctx.lineWidth = 2;
     for (let x = 0; x <= w; x += 16) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); }
@@ -218,13 +219,13 @@ function buildPitComplex(track, grp, theme, terrainY) {
   }
 
   // garages, one per team, with crew and tyres at its box
-  const bldg = new THREE.MeshStandardMaterial({ color: night ? 0x2c3348 : 0xd3d6dc, roughness: 0.6, metalness: 0.1 });
-  const floorM = new THREE.MeshStandardMaterial({ color: 0xb9bcc3, roughness: 0.35, metalness: 0.05 });
-  const glass = new THREE.MeshStandardMaterial({ color: 0x1d2a44, roughness: 0.15, metalness: 0.6,
-    emissive: night ? 0x22324f : 0x000000 });
-  const lightM = new THREE.MeshBasicMaterial({ color: 0xfafcff });
-  const tyreM = new THREE.MeshStandardMaterial({ color: 0x141416, roughness: 0.85 });
-  const helmetM = new THREE.MeshStandardMaterial({ color: 0xf0f0f0, roughness: 0.4, metalness: 0.1 });
+  const bldg = new THREE.MeshStandardMaterial({ color: VIS.lin(night ? 0x2c3348 : 0xd3d6dc), roughness: 0.6, metalness: 0.1 });
+  const floorM = new THREE.MeshStandardMaterial({ color: VIS.lin(0xb9bcc3), roughness: 0.35, metalness: 0.05 });
+  const glass = new THREE.MeshStandardMaterial({ color: VIS.lin(0x1d2a44), roughness: 0.15, metalness: 0.6,
+    emissive: VIS.lin(night ? 0x5f7fb8 : 0x000000) });
+  const lightM = new THREE.MeshBasicMaterial({ color: VIS.lin(0xfafcff) });
+  const tyreM = new THREE.MeshStandardMaterial({ color: VIS.lin(0x141416), roughness: 0.85 });
+  const helmetM = new THREE.MeshStandardMaterial({ color: VIS.lin(0xf0f0f0), roughness: 0.4, metalness: 0.1 });
   const D = 16, Hg = 7.2, W = g.boxSpacing;
   const gFloor = new THREE.BoxGeometry(D, 1.3, W), gBack = new THREE.BoxGeometry(0.3, Hg, W);
   const gDiv = new THREE.BoxGeometry(D, Hg + 0.4, 0.35), gRoof = new THREE.BoxGeometry(D + 2.5, 0.7, W + 0.02);
@@ -237,7 +238,7 @@ function buildPitComplex(track, grp, theme, terrainY) {
     const s = g.boxS[tm]; if (s == null) return;
     const team = TEAMS[tm] || { name: tm, color: 0x888888, accent: 0xffffff };
     const fr = frameAt(s, g.garageOff);
-    const teamM = new THREE.MeshStandardMaterial({ color: team.color, roughness: 0.55, metalness: 0.15 });
+    const teamM = new THREE.MeshStandardMaterial({ color: VIS.lin(team.color), roughness: 0.55, metalness: 0.15 });
     put(gFloor, floorM, fr, D / 2, -0.55, 0);
     put(gBack, teamM, fr, D - 0.15, Hg / 2, 0);
     put(gDiv, bldg, fr, D / 2, Hg / 2, W / 2 - 0.17, true);
@@ -260,7 +261,7 @@ function buildPitComplex(track, grp, theme, terrainY) {
     });
     // pit crew waiting at the box: four wheel crews and front/rear jack men
     const bx = g.workOff - g.garageOff;            // box centre, local x (negative = toward the track)
-    const crewM = new THREE.MeshStandardMaterial({ color: team.color, roughness: 0.7 });
+    const crewM = new THREE.MeshStandardMaterial({ color: VIS.lin(team.color), roughness: 0.7 });
     [[bx - 1.75, 1.6], [bx + 1.75, 1.6], [bx - 1.75, -1.6], [bx + 1.75, -1.6], [bx, 3.9], [bx, -3.9]].forEach(([lx, lz]) => {
       const f2 = frameAt(s + lz, g.garageOff);       // follow the lane if it curves
       put(gBody, crewM, f2, lx, 0.62, 0);
@@ -271,7 +272,7 @@ function buildPitComplex(track, grp, theme, terrainY) {
   {
     const boardM = new THREE.MeshBasicMaterial({ map: boardTex('PIT LANE  80', '#ffffff', '#c00000') });
     const gB = new THREE.PlaneGeometry(4.2, 0.6), gPole = new THREE.CylinderGeometry(0.07, 0.07, 3, 8);
-    const poleM = new THREE.MeshStandardMaterial({ color: 0x8a8f99, roughness: 0.5, metalness: 0.6 });
+    const poleM = new THREE.MeshStandardMaterial({ color: VIS.lin(0x8a8f99), roughness: 0.5, metalness: 0.6 });
     [limIn, limOut].forEach(s => {
       const lat = magAtS(s) + g.laneHalf + 1.0, fr = frameAt(s, lat);
       put(gPole, poleM, fr, 0, 1.5, -1.8); put(gPole, poleM, fr, 0, 1.5, 1.8);
@@ -284,14 +285,14 @@ function buildPitComplex(track, grp, theme, terrainY) {
     // pit exit light: green = clear to rejoin
     const s = Math.min(g.total - 6, g.sExitStart + 14), lat = magAtS(s) + g.laneHalf + 0.9, fr = frameAt(s, lat);
     put(new THREE.CylinderGeometry(0.1, 0.1, 3.2, 8), poleM, fr, 0, 1.6, 0);
-    put(new THREE.BoxGeometry(0.5, 0.9, 0.5), new THREE.MeshStandardMaterial({ color: 0x111111 }), fr, 0, 3.5, 0);
-    put(new THREE.SphereGeometry(0.17, 10, 8), new THREE.MeshBasicMaterial({ color: 0x2bff6a }), fr, -0.26, 3.5, 0);
+    put(new THREE.BoxGeometry(0.5, 0.9, 0.5), new THREE.MeshStandardMaterial({ color: VIS.lin(0x111111) }), fr, 0, 3.5, 0);
+    put(new THREE.SphereGeometry(0.17, 10, 8), new THREE.MeshBasicMaterial({ color: VIS.lin(0x2bff6a) }), fr, -0.26, 3.5, 0);
   }
   // BUILD 137: a pit exit that goes under the track (Yas Marina): a covered
   // concrete ramp into the tunnel on the pit side, and out of it on the other
   if (tun) {
-    const tunM = new THREE.MeshStandardMaterial({ color: night ? 0x3a3f50 : 0xb8bcc4, roughness: 0.8, metalness: 0.05 });
-    const darkM = new THREE.MeshBasicMaterial({ color: 0x050608 });
+    const tunM = new THREE.MeshStandardMaterial({ color: VIS.lin(night ? 0x3a3f50 : 0xb8bcc4), roughness: 0.8, metalness: 0.05 });
+    const darkM = new THREE.MeshBasicMaterial({ color: VIS.lin(0x050608) });
     const wHalf = g.laneHalf + 0.9, len = 18, st = 2;
     const gRoof = new THREE.BoxGeometry(wHalf * 2 + 1.2, 0.6, st + 0.05), gSide = new THREE.BoxGeometry(0.6, 5.0, st + 0.05);
     const gEnd = new THREE.BoxGeometry(wHalf * 2, 4.6, 0.3);

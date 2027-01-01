@@ -65,6 +65,9 @@ With a ghost of your best lap in practice and qualifying. See `docs/DRIVING_COAC
 **Screens** — one design system for every screen, career first on the home page,
 and full keyboard, controller and touch support. See `docs/DESIGN_SYSTEM.md`.
 
+**Visuals** — physically based materials, wet roads with spray, floodlit nights and
+a colour grade for each kind of light. See `docs/VISUALS.md`.
+
 **Presentation** — broadcast-style timing tower with live tyre compounds and
 in-pit tags, sector timing with purple/green/yellow splits, live delta, DRS
 indicator, podium celebrations, and persistent lap records per circuit.

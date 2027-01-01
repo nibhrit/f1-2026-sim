@@ -237,7 +237,7 @@ function buildScenery(track, grp, theme, H) {
   const P = track._scPlan; if (!P) return;
   const night = !!theme.night, hw = track.width / 2;
   const parts = new THREE.Group();            // static solids, merged by material
-  const M = (c, o) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.75, metalness: 0.05 }, o || {}));
+  const M = (c, o) => new THREE.MeshStandardMaterial(Object.assign({ color: VIS.lin(c), roughness: 0.75, metalness: 0.05 }, o || {}));
   const put = (geo, mat, x, y, z, ry, caster) => {
     const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.rotation.y = ry || 0;
     if (caster) m.userData.caster = true; parts.add(m); return m;
@@ -254,7 +254,8 @@ function buildScenery(track, grp, theme, H) {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
     for (const w of P.water) { x0 = Math.min(x0, w.x - w.r); x1 = Math.max(x1, w.x + w.r); z0 = Math.min(z0, w.z - w.r); z1 = Math.max(z1, w.z + w.r); }
     const g = new THREE.PlaneGeometry(x1 - x0 + 400, z1 - z0 + 400);
-    const wm = new THREE.MeshStandardMaterial({ color: night ? 0x03070f : 0x1f6390, roughness: night ? 0.25 : 0.08, metalness: night ? 0.2 : 0.65 });
+    const wm = new THREE.MeshStandardMaterial({ color: VIS.lin(night ? 0x0a1422 : 0x174a63), roughness: 0.2, metalness: 0.0 });
+    wm.envMapIntensity = night ? 1.2 : 1.0; VIS.water(wm);
     const sea = new THREE.Mesh(g, wm);
     sea.rotation.x = -Math.PI / 2; sea.position.set((x0 + x1) / 2, track._seaY, (z0 + z1) / 2);
     sea.userData.ground = true; grp.add(sea);
@@ -316,7 +317,7 @@ function buildScenery(track, grp, theme, H) {
     } else if (m.type === 'mbs') {
       // Marina Bay Sands: three leaning towers under the SkyPark "ship"
       const tower = new THREE.MeshStandardMaterial({ map: windowTex(true), emissive: 0xffffff, emissiveMap: windowTex(true), emissiveIntensity: 0.55, roughness: 0.3 });
-      const deck = M(0xdfe6ee, { emissive: 0x5a6a88, emissiveIntensity: 0.5 });
+      const deck = M(0xdfe6ee, { emissive: VIS.lin(0x9fb0d0), emissiveIntensity: 0.5 });
       const y0 = Math.max(gy, track._seaY ? track._seaY + 2 : gy);
       // three towers in a row along the waterfront, each a pair of legs
       // leaning together; the SkyPark spans all three and overhangs one end
@@ -347,7 +348,7 @@ function buildScenery(track, grp, theme, H) {
         put(new THREE.CylinderGeometry(0.4, 0.5, hgt, 5), pylon, wx, gy + hgt / 2, wz); }
     } else if (m.type === 'durians') {
       // Esplanade theatres: two spiky shell domes
-      const shell = M(0x7d6c4a, { roughness: 0.55, metalness: 0.45, flatShading: true, emissive: night ? 0x1c160c : 0 });
+      const shell = M(0x7d6c4a, { roughness: 0.55, metalness: 0.45, flatShading: true, emissive: VIS.lin(night ? 0x5a4a2c : 0) });
       for (const a of [-24, 24]) { const p = loc(m, a, 0, gy);
         const g = new THREE.IcosahedronGeometry(1, 2); g.scale(22, 16, 18);
         const d = new THREE.Mesh(g, shell); d.position.set(p[0], gy, p[2]); d.rotation.y = m.h; grp.add(d); }
@@ -379,7 +380,7 @@ function buildScenery(track, grp, theme, H) {
         if (i % 2 === 0) put(new THREE.BoxGeometry(0.9, rise, 0.9), col, ox, gy + rise / 2, oz);
       }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(v), 3)); g.setIndex(ia); g.computeVertexNormals();
-      const bank = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0x77736a, roughness: 0.95, side: THREE.DoubleSide }));
+      const bank = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: VIS.lin(0x77736a), roughness: 0.95, side: THREE.DoubleSide }));
       bank.userData.caster = true; grp.add(bank);
     } else if (m.type === 'hangar') {
       // WWII-era aircraft hangars along Hangar Straight
@@ -408,7 +409,7 @@ function buildScenery(track, grp, theme, H) {
       n++;
     }
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(v), 3)); gg.setIndex(ia); gg.computeVertexNormals();
-    const wing = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ color: 0xf1f3f5, roughness: 0.35, metalness: 0.4, side: THREE.DoubleSide }));
+    const wing = new THREE.Mesh(gg, new THREE.MeshStandardMaterial({ color: VIS.lin(0xf1f3f5), roughness: 0.35, metalness: 0.4, side: THREE.DoubleSide }));
     wing.userData.caster = true; grp.add(wing);
   }
 
@@ -419,8 +420,8 @@ function buildScenery(track, grp, theme, H) {
 // observation wheel: rim, spokes, gondolas, A-frame legs. The wheel's plane
 // runs along the track, so you see its face as you drive past.
 function _scWheel(grp, put, m, gy, R, cabins, rimCol, night) {
-  const rimM = night ? new THREE.MeshBasicMaterial({ color: rimCol }) : new THREE.MeshStandardMaterial({ color: rimCol, roughness: 0.4, metalness: 0.5 });
-  const legM = new THREE.MeshStandardMaterial({ color: 0xcfd6de, roughness: 0.5, metalness: 0.5 });
+  const rimM = night ? new THREE.MeshBasicMaterial({ color: VIS.lin(rimCol) }) : new THREE.MeshStandardMaterial({ color: VIS.lin(rimCol), roughness: 0.4, metalness: 0.5 });
+  const legM = new THREE.MeshStandardMaterial({ color: VIS.lin(0xcfd6de), roughness: 0.5, metalness: 0.5 });
   const cy = gy + R + 6, yaw = m.h + Math.PI / 2;
   const dx = -Math.sin(m.h), dz = -Math.cos(m.h);          // local +x of the wheel plane (along the track)
   const nx = Math.cos(m.h), nz = -Math.sin(m.h);           // wheel axle direction (across)
@@ -435,7 +436,7 @@ function _scWheel(grp, put, m, gy, R, cabins, rimCol, night) {
   const pal = [0xe63946, 0xf4a261, 0x2a9d8f, 0x457b9d, 0xe9c46a];
   for (let i = 0; i < cabins; i++) {
     const a = i / cabins * Math.PI * 2, ux = Math.cos(a) * R, uy = Math.sin(a) * R;
-    const mat = night ? new THREE.MeshBasicMaterial({ color: 0xcfeaff }) : new THREE.MeshStandardMaterial({ color: pal[i % pal.length], roughness: 0.5 });
+    const mat = night ? new THREE.MeshBasicMaterial({ color: VIS.lin(0xcfeaff) }) : new THREE.MeshStandardMaterial({ color: VIS.lin(pal[i % pal.length]), roughness: 0.5 });
     const c = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.6, 2.4), mat);
     c.position.set(m.x + dx * ux, cy + uy - 1.8, m.z + dz * ux); c.rotation.y = yaw; grp.add(c);
   }

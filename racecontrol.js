@@ -564,11 +564,11 @@ function rcScSpawn(G, dist) {
   if (scene && typeof THREE !== 'undefined' && THREE.Group) {
     try {
       const g = new THREE.Group();
-      const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.9, 4.6), new THREE.MeshLambertMaterial({ color: 0x2a2e36 }));
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.9, 4.6), new THREE.MeshLambertMaterial({ color: VIS.lin(0x2a2e36) }));
       body.position.y = 0.55; g.add(body);
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.5, 2.2), new THREE.MeshLambertMaterial({ color: 0x1b1e24 }));
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.5, 2.2), new THREE.MeshLambertMaterial({ color: VIS.lin(0x1b1e24) }));
       roof.position.set(0, 1.2, -0.3); g.add(roof);
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.14, 0.3), new THREE.MeshBasicMaterial({ color: 0xffb000 }));
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.14, 0.3), new THREE.MeshBasicMaterial({ color: VIS.lin(0xffb000) }));
       bar.position.set(0, 1.52, -0.3); g.add(bar);
       scene.add(g); rc.sc.mesh = g; rc.sc.bar = bar;
     } catch (e) {}

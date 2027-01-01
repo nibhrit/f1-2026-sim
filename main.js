@@ -47,46 +47,67 @@ try {
 } catch (e) { /* stub renderer in tests */ }
 
 // ---------- post-processing (SSAO + bloom + speed blur) ----------
-// Radial speed blur + vignette in one pass. The vignette used to be a static
-// CSS overlay sitting on top of everything; folding it in here means it
-// operates on the rendered image (so it darkens tone-mapped highlights
-// correctly) and can tighten with speed for a sense of tunnelling.
+// The last pass does everything that works on the finished picture, in one
+// go: speed blur, the circuit's colour grade (visuals.js gradeFor), rain on the
+// lens in the onboard views, and the vignette. The HUD is HTML above it.
 const SpeedBlurShader = {
   uniforms: {
     tDiffuse: { value: null },
     strength: { value: 0 },
-    // 0.42 was a straight port of the old CSS overlay, but that sat on top of
-    // an untone-mapped image. Through the composer it reads much heavier.
-    vignette: { value: 0.24 },   // base darkening at the corners
+    vignette: { value: 0.22 },
+    sat: { value: 1 }, con: { value: 1 }, temp: { value: 0 }, gain: { value: 1 }, tint: { value: new THREE.Vector3() },
+    drops: { value: 0 }, time: { value: 0 }, aspect: { value: 1.78 },
   },
   vertexShader: `
     varying vec2 vUv;
     void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: `
     uniform sampler2D tDiffuse;
-    uniform float strength;
-    uniform float vignette;
+    uniform float strength, vignette, sat, con, temp, gain, drops, time, aspect;
+    uniform vec3 tint;
     varying vec2 vUv;
+    float h1(vec2 p) { p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
+    // one layer of drops on a grid: each cell holds one that swells, clings, then runs off
+    vec3 dropLayer(vec2 uv, float n, float t) {
+      vec2 g = uv * vec2(n * aspect, n); vec2 id = floor(g), f = fract(g) - 0.5;
+      float r = h1(id), life = fract(t * (0.10 + r * 0.16) + r * 7.0);
+      if (h1(id + 3.1) > drops * 0.62) return vec3(0.0);
+      vec2 c = (vec2(h1(id + 1.7), h1(id + 5.3)) - 0.5) * 0.55; c.y -= life * life * 0.35;
+      vec2 d = (f - c) * vec2(1.0, 0.82); float s = (0.10 + 0.16 * r) * smoothstep(0.0, 0.12, life) * (1.0 - smoothstep(0.75, 1.0, life));
+      float m = smoothstep(s, s * 0.55, length(d));
+      return vec3(d / max(s, 0.001) * m, m);
+    }
     void main() {
-      vec2 center = vec2(0.5, 0.45);
-      vec2 dir = vUv - center;
-      float dist = length(dir);
-      vec4 col = texture2D(tDiffuse, vUv);
-      if (strength > 0.001) {
+      vec2 uv = vUv; float edge = 0.0;
+      if (drops > 0.01) {
+        vec3 a = dropLayer(uv, 9.0, time), b = dropLayer(uv + 0.37, 17.0, time * 1.3);
+        vec2 off = a.xy * a.z * 0.013 + b.xy * b.z * 0.008; edge = (a.x * 0.35 + a.y * 0.65) * a.z + (b.x * 0.35 + b.y * 0.65) * b.z * 0.7;
+        uv = clamp(uv - off, 0.001, 0.999);
+      }
+      vec2 dir = vUv - vec2(0.5, 0.46);
+      float dist = length(dir * vec2(1.0, 0.8));
+      vec4 col = texture2D(tDiffuse, uv);
+      // only the edges of the picture move: the car, the road ahead and the
+      // braking boards stay sharp
+      float amt = strength * smoothstep(0.24, 0.70, dist);
+      if (amt > 0.0015) {
         float total = 1.0;
         for (int i = 1; i <= 6; i++) {
-          float t = float(i) / 6.0;
-          float w = 1.0 - t * 0.6;
-          col += texture2D(tDiffuse, vUv - dir * t * strength * dist * 2.2) * w;
-          total += w;
+          float t = float(i) / 6.0, w = 1.0 - t * 0.6;
+          col += texture2D(tDiffuse, uv - dir * t * amt) * w; total += w;
         }
         col /= total;
       }
-      // smooth falloff from the centre; inner radius closes in with speed
-      float inner = 0.62 - strength * 1.4;
-      float v = smoothstep(inner, 1.02, dist * 1.42);
-      col.rgb *= 1.0 - v * vignette;
-      gl_FragColor = col;
+      vec3 c = col.rgb * gain;
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(l), c, sat);
+      c = (c - 0.46) * con + 0.46;
+      c *= vec3(1.0 + temp, 1.0, 1.0 - temp);
+      c += tint * (1.0 - smoothstep(0.0, 0.55, l));
+      c += edge * 0.10;
+      float v = smoothstep(0.62 - strength * 1.2, 1.02, dist * 1.45);
+      c *= 1.0 - v * vignette;
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
     }`
 };
 
@@ -106,6 +127,13 @@ function setupComposer() {
     if (typeof THREE.EffectComposer === 'undefined' || typeof THREE.ShaderPass === 'undefined'
       || typeof THREE.Pass === 'undefined' || typeof THREE.RenderPass === 'undefined') return;
     const c = new THREE.EffectComposer(renderer);
+    // Colour space (BUILD 151). The scene is lit in linear light and has to be
+    // converted for the screen once. Drawn straight to the canvas three.js does
+    // it (outputEncoding); drawn into the composer's buffers it didn't, so the
+    // race was shown unconverted: near-black tarmac, harsh colours, and a
+    // different picture the moment you paused. The buffers now hold the
+    // converted picture, which is also what FXAA and the bloom threshold expect.
+    c.renderTarget1.texture.encoding = c.renderTarget2.texture.encoding = THREE.sRGBEncoding;
     c.addPass(new THREE.RenderPass(scene, camera));
     try {
       if (typeof THREE.SSAOPass !== 'undefined') {
@@ -127,11 +155,10 @@ function setupComposer() {
     } catch(e) { ssaoPass = null; console.warn('SSAO unavailable', e); }
     try {
       if (typeof THREE.UnrealBloomPass !== 'undefined') {
-        // threshold raised 0.82 → 0.94: metallic barriers and painted white
-        // lines now sit far brighter under PBR + IBL than they did flat-lit,
-        // and at the old threshold the whole track edge glowed. Strength
-        // nudged up so the highlights that DO qualify still read.
-        bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(VW(), VH()), 0.38, 0.42, 0.94);
+        // only real highlights: sun on metal, lamps. Worked out at a quarter of
+        // the screen's resolution, half what it was: a soft glow has no detail to lose.
+        bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(VW(), VH()), 0.30, 0.55, 0.93);
+        const full = bloomPass.setSize.bind(bloomPass); bloomPass.setSize = (w, h) => full(Math.max(2, Math.round(w / 2)), Math.max(2, Math.round(h / 2)));
         c.addPass(bloomPass);
       }
     } catch(e) { bloomPass = null; console.warn('bloom unavailable', e); }
@@ -155,23 +182,29 @@ function setupComposer() {
 
 // image-based lighting from the theme sky (reflections on car paint)
 let envRT = null;
+let envWet = false;
 function setupEnvironment(themeName) {
   try {
-    const th = themeFor(themeName, G.trackDef && G.trackDef.id);
+    const th = themeFor(themeName, G.trackDef && G.trackDef.id), wet = (G.weather && G.weather.wetness) || 0;
+    envWet = wet > 0.25;
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const envScene = new THREE.Scene();
-    envScene.add(new THREE.Mesh(
-      new THREE.SphereGeometry(60, 16, 12),
-      new THREE.MeshBasicMaterial({ map: skyTex(th), side: THREE.BackSide })));
-    const gp = new THREE.Mesh(new THREE.PlaneGeometry(200,200),
-      new THREE.MeshBasicMaterial({ color: parseInt(th.g1.slice(1),16) }));
-    gp.rotation.x = -Math.PI/2; gp.position.y = -2;
-    envScene.add(gp);
-    const rt = pmrem.fromScene(envScene, 0.05);
+    const envScene = new THREE.Scene(), junk = [];
+    const add = (geo, mat) => { const o = new THREE.Mesh(geo, mat); envScene.add(o); junk.push(geo, mat); return o; };
+    const map = skyTex(th); junk.push(map);
+    const dome = add(new THREE.SphereGeometry(60, 24, 16), VIS.sky(new THREE.MeshBasicMaterial({ map, side: THREE.BackSide, fog: false })));
+    if (th.night) dome.material.color.setScalar(1.6);
+    const gp = add(new THREE.PlaneGeometry(200, 200), new THREE.MeshBasicMaterial({ color: VIS.lin(parseInt(th.g1.slice(1), 16)).lerp(VIS.lin(0x6f706c), 0.6).multiplyScalar(th.night ? 0.25 : envWet ? 0.45 : 0.75) }));
+    gp.rotation.x = -Math.PI / 2; gp.position.y = -2;
+    const lamp = (x, y, z, s, k, c) => { const o = add(new THREE.SphereGeometry(s, 10, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(c || 0xffffff).multiplyScalar(k) })); o.position.set(x, y, z); };
+    if (th.night) for (let i = -4; i <= 4; i++) for (const sd of [-1, 1]) lamp(sd * 13, 9 + Math.abs(i) * 0.2, i * 11, 1.0, 14, 0xf4f7ff);
+    else if (!envWet) { const d = sunDir.clone().multiplyScalar(52); lamp(d.x, d.y, d.z, 3.4, 11, 0xfff0d8); }
+    const was = VIS.U.uSkyWet.value; VIS.U.uSkyWet.value = envWet ? (th.night ? 0.5 : 0.95) : 0;
+    const rt = pmrem.fromScene(envScene, 0.03);
+    VIS.U.uSkyWet.value = was;
     if (envRT) envRT.dispose();
     envRT = rt;
     scene.environment = rt.texture;
-    pmrem.dispose();
+    pmrem.dispose(); junk.forEach(j => j.dispose());
   } catch(e) { /* IBL optional */ }
 }
 
@@ -325,8 +358,15 @@ const sun = new THREE.DirectionalLight(0xffffff, 0.85);
 sun.position.set(300, 500, 200);
 scene.add(sun);
 // the shadow frustum is a box that rides along with the car
-const SHADOW_HALF = 55;  // metres covered either side of the player
-const SUN_OFFSET = { x: 120, y: 210, z: 80 }; // sun direction, in metres
+const SHADOW_HALF = 44;  // metres covered either side of its centre, which sits ahead of the car
+const SUN_DIRS = { high: [120, 210, 80], late: [190, 120, 95], night: [40, 220, 26] };   // where the light comes from
+const sunDir = new THREE.Vector3(120, 210, 80).normalize(), sunR = new THREE.Vector3(1, 0, 0), sunU = new THREE.Vector3(0, 0, 1), sunC = new THREE.Vector3();
+function setSunDir(kind) {
+  const d = SUN_DIRS[kind] || SUN_DIRS.high;
+  sunDir.set(d[0], d[1], d[2]).normalize();
+  sunR.set(0, 1, 0).cross(sunDir).normalize(); sunU.copy(sunDir).cross(sunR).normalize();   // the shadow map's own axes
+}
+setSunDir('high');
 try {
   sun.castShadow = true;
   sun.shadow.mapSize.width = SHADOW_STEPS[shadowStep].size;
@@ -334,24 +374,27 @@ try {
   const sc = sun.shadow.camera;
   sc.left = -SHADOW_HALF; sc.right = SHADOW_HALF;
   sc.top = SHADOW_HALF;   sc.bottom = -SHADOW_HALF;
-  sc.near = 20; sc.far = 700;
+  sc.near = 20; sc.far = 520;
   sc.updateProjectionMatrix();
   // banked, sloping asphalt shadow-acnes badly without both of these
-  sun.shadow.bias = -0.0008;
-  sun.shadow.normalBias = 0.02;
+  sun.shadow.bias = -0.0005;
+  sun.shadow.normalBias = 0.035;
   scene.add(sun.target);
 } catch (e) { /* stub light in tests */ }
 window.__GFX = GFX; GFX.init();   // needs the sun (shadow step) and the composer (bloom, pixel ratio)
 
-// Keep the shadow box centred on the car. Snapping the centre to whole
-// texels stops the shadow edges crawling as you drive.
-function updateSunRig(x, z) {
+// Keep the shadow box on what you can see. It is centred ahead of the car
+// (behind the camera nobody sees shadows), at the car's own height (it used to
+// sit at sea level, so on a hill the whole box slid tens of metres sideways and
+// the shadows went missing: Spa, Austria), and it moves in whole texels along
+// the map's OWN axes, which is what stops the edges crawling.
+function updateSunRig(x, z, y, heading) {
   if (!sun.castShadow || !sun.shadow) return;
-  const texel = (SHADOW_HALF * 2) / (sun.shadow.mapSize.width || 2048);
-  const cx = Math.round(x / texel) * texel;
-  const cz = Math.round(z / texel) * texel;
-  sun.target.position.set(cx, 0, cz);
-  sun.position.set(cx + SUN_OFFSET.x, SUN_OFFSET.y, cz + SUN_OFFSET.z);
+  const texel = (SHADOW_HALF * 2) / (sun.shadow.mapSize.width || 1024), ahead = heading == null ? 0 : 24;
+  sunC.set(x + Math.sin(heading || 0) * ahead, y || 0, z + Math.cos(heading || 0) * ahead);
+  const a = Math.round(sunC.dot(sunR) / texel) * texel, b = Math.round(sunC.dot(sunU) / texel) * texel, d = sunC.dot(sunDir);
+  sun.target.position.set(0, 0, 0).addScaledVector(sunR, a).addScaledVector(sunU, b).addScaledVector(sunDir, d);
+  sun.position.copy(sun.target.position).addScaledVector(sunDir, 260);
   sun.target.updateMatrixWorld();
 }
 
@@ -368,7 +411,7 @@ function setShadowStep(i) {
     const sc = sun.shadow.camera;
     // "off": a 1 m deep frustum high in the sky — nothing to draw into it,
     // and everything outside a shadow frustum renders as lit
-    sc.near = st ? 20 : 1; sc.far = st ? 700 : 2;
+    sc.near = st ? 20 : 1; sc.far = st ? 520 : 2;
     sc.updateProjectionMatrix();
   } catch (e) {}
 }
@@ -379,21 +422,28 @@ const hemi = new THREE.HemisphereLight(0xbfd8ff, 0x3a5a2a, 0.25);
 scene.add(hemi);
 
 function applyTheme(themeName) {
-  const th = themeFor(themeName, G.trackDef && G.trackDef.id);
-  scene.background = new THREE.Color(th.sky);
-  // the track's own air: dust, smog or heat haze where it has one
-  scene.fog = new THREE.Fog(th.fogC != null ? th.fogC : th.sky, th.fog[0], th.fog[1]);
-  sun.intensity = th.sun;
-  sun.color.setHex(th.sunC || 0xffffff);
-  // The light levels were set when everything was MeshLambertMaterial, which
-  // is far more forgiving than PBR: a rough Standard surface under a 0.20 sun
-  // reads much darker than the same Lambert one. Night circuits (Bahrain,
-  // Singapore, Vegas, Qatar) were hit hardest, so they get the biggest lift.
-  const lift = th.night ? 1.55 : 1.15;
-  ambient.intensity = th.amb * lift;
-  ambient.color.setHex(th.ambC);
-  hemi.intensity = th.night ? 0.30 : 0.32;
-  renderer.toneMappingExposure = th.night ? 1.75 : 1.38;
+  const th = themeFor(themeName, G.trackDef && G.trackDef.id), id = G.trackDef && G.trackDef.id;
+  G._night = !!th.night;
+  setSunDir(th.night ? 'night' : VIS.gradeFor(th, id, 0).temp > 0.03 ? 'late' : 'high');
+  applyLight(th, 0);
+}
+// sun, fill, haze, exposure and grade for this circuit at this wetness (visuals.js)
+function applyLight(th, wet) {
+  const L = VIS.lightFor(th, wet);
+  sun.intensity = L.sun; sun.color.copy(L.sunC);
+  ambient.intensity = L.amb; ambient.color.copy(L.ambC);
+  hemi.intensity = L.hemi; hemi.color.copy(L.hemiSky); hemi.groundColor.copy(L.hemiGround);
+  renderer.toneMappingExposure = L.exposure;
+  // the track's own air (dust, smog, heat haze); rain pulls it in close: real reduced visibility
+  const air = th.fogC != null ? th.fogC : th.night ? th.sky : mixHex(th.sky, 0xe6edf4, 0.45), k = VIS.ss(0.05, 0.6, wet);
+  const col = mixHex(air, th.night ? 0x1b2230 : 0x8b949d, k);
+  if (!scene.fog) scene.fog = new THREE.Fog(col, L.fogNear, L.fogFar);
+  scene.fog.color.setHex(col); scene.fog.near = L.fogNear; scene.fog.far = L.fogFar;
+  if (scene.background && scene.background.setHex) scene.background.setHex(col); else scene.background = new THREE.Color(col);
+  if (blurPass) {
+    const g = VIS.gradeFor(th, G.trackDef && G.trackDef.id, wet), u = blurPass.uniforms;
+    u.sat.value = g.sat; u.con.value = g.con; u.temp.value = g.temp; u.gain.value = g.gain; u.tint.value.set(g.tint[0], g.tint[1], g.tint[2]);
+  }
 }
 
 window.addEventListener('resize', () => {
@@ -1185,11 +1235,14 @@ function disposeMaterial(m) {
     const tex = m[slot];
     if (tex && tex.dispose && !tex.__shared) tex.dispose();
   }
+  const det = m.userData && m.userData.detail && m.userData.detail.tex;   // the grass detail sheet: not in a standard slot, so it was missed (one per session)
+  if (det && det.dispose) det.dispose();
   m.dispose();
 }
 
 function disposeGroup(grp) {
   grp.traverse(o => {
+    if (o.isInstancedMesh && o.dispose) o.dispose();       // (its per-copy positions live in a buffer of their own)
     if (o.geometry) o.geometry.dispose();
     if (o.material) {
       Array.isArray(o.material) ? o.material.forEach(disposeMaterial) : disposeMaterial(o.material);
@@ -1538,16 +1591,9 @@ function mixHex(a, b, t) {
   return (Math.round(ar+(br-ar)*t)<<16) | (Math.round(ag+(bg-ag)*t)<<8) | Math.round(ab+(bb-ab)*t);
 }
 function applyWeatherVisuals() {
-  const th = themeFor(G.trackDef.theme, G.trackDef.id);
   const wet = G.weather.wetness;
-  if (wet < 0.05) { applyTheme(G.trackDef.theme); return; }
-  const k = Math.min(1, wet);
-  const grey = 0x5a6472;
-  sun.intensity = th.sun * (1 - 0.60*k);
-  ambient.intensity = th.amb * (1 - 0.22*k);
-  // denser fog pulled in close = real reduced visibility (spray-like) in heavy rain
-  scene.fog = new THREE.Fog(mixHex(th.fogC != null ? th.fogC : th.sky, grey, 0.6*k), th.fog[0]*(1-0.45*k), th.fog[1]*(1-0.55*k));
-  scene.background = new THREE.Color(mixHex(th.sky, grey, 0.6*k));
+  applyLight(themeFor(G.trackDef.theme, G.trackDef.id), wet < 0.05 ? 0 : wet);
+  if ((wet > 0.25) !== envWet) setupEnvironment(G.trackDef.theme);      // the reflections turn grey (or clear) once, not every step
 }
 
 // ---------- animated 3D rain ----------
@@ -1647,6 +1693,31 @@ function updateRain(dt) {
   rainMesh.geometry.attributes.position.needsUpdate = true;
 }
 buildRain();
+
+// ---------- spray, tail-light glow, flag panels, start lights (visuals.js) ----------
+const spray = VIS.makeSpray(scene, LOWQ ? 320 : 900), tails = VIS.makeTail(scene, 22);
+const FX_SPRAY = [1, 1, 0.8, 0.6, 0.45, 0.35, 0.3];          // how much of it, by graphics level
+const panelC = { off: new THREE.Color(0x07080a), y: new THREE.Color(0xffc400), r: new THREE.Color(0xff1a10), g: new THREE.Color(0x16d060) };
+function updateEffects(dt) {
+  if (G._fxTrack !== G.trackGroup) { G._fxTrack = G.trackGroup; spray.clear(); }
+  const tg = G.trackGroup && G.trackGroup.userData, wet = (G.weather && G.weather.wetness) || 0, lvl = GFX.level, night = !!G._night;
+  const o = { wet, night, cam: camera.position, fog: scene.fog, scale: renderer.domElement.height / (2 * Math.tan(camera.fov * Math.PI / 360)), cap: renderer.domElement.height * 0.30, budget: FX_SPRAY[Math.min(lvl, FX_SPRAY.length - 1)] };
+  spray.update(dt, G.cars, G.camMode === 1 || G.camMode === 2 ? null : G.player, o);
+  tails.update(G.cars, o);
+  if (!tg) return;
+  if (tg._lvl !== lvl) { tg._lvl = lvl; (tg.treeCasters || []).forEach(o => { o.castShadow = lvl <= 1 && !LOWQ; }); }   // tree shadows across the road: top two levels
+  if (tg.beams) tg.beams.visible = lvl <= 1 && !LOWQ;                  // night beams: top two levels only
+  if (tg.lampGlow) { tg.lampGlow.material.uniforms.scale.value = o.scale; tg.lampGlow.material.uniforms.far.value = 1200; }
+  // marshal panels show what the marshals show
+  if (tg.panels && (G._panT = (G._panT || 0) - dt) <= 0) {
+    G._panT = 0.12;
+    const mode = G.rc && G.rc.mode, all = mode === 'red' ? 'r' : mode === 'sc' || mode === 'vsc' ? 'y' : null, blink = (G.simTime * 2.4) % 1 < 0.55, L = G.track.length, key = (all || '') + blink + (G.yellows || []).map(y => y.at | 0).join();
+    if (tg._panKey !== key) { tg._panKey = key;
+      tg.panels.userData.dist.forEach((d, i) => { const yel = (G.yellows || []).some(y => (d >= y.a - 60 && d <= y.b) || (d + L >= y.a - 60 && d + L <= y.b)); tg.panels.setColorAt(i, all ? (blink ? panelC[all] : panelC.off) : yel ? (blink ? panelC.y : panelC.off) : panelC.off); });
+      if (tg.panels.instanceColor) tg.panels.instanceColor.needsUpdate = true; }
+  }
+  if (tg.startLamps) tg.startLamps.forEach((l, i) => { const on = lights[i] && lights[i].classList.contains('on'); if (l._on !== on) { l._on = on; l.material.color.setHex(on ? 0xff1c10 : 0x1a0404); } });
+}
 
 // ---------- off-track dust (BUILD 118) ----------
 // A car that drops wheels onto the grass, gravel or sand of a dry circuit
@@ -1914,6 +1985,9 @@ function startSession() {
   updateLapPanel();
   // racing line assist (racingline.js), painted for the conditions right now
   if (typeof racingLineBuild === 'function') { RL.prof = null; racingLineBuild(G.track, G.trackGroup, (G.assists && G.assists.line) || 'off'); }
+  // build every shader now, while the session loads, instead of the first time
+  // each thing comes into view (those were the stutters early in a lap)
+  try { renderer.compile(scene, camera); } catch (e) { /* stub renderer in tests */ }
   AUDIO.musicDuck(true);
   lastT = performance.now();
 }
@@ -6530,7 +6604,8 @@ function frame(now) {
   if (G.state !== 'driving') {
     if (rainMesh) rainMesh.visible = false;
     AUDIO.update(null, rawDt, null, false); // silence engine on pause/menu/results
-    if (!GR.live) renderer.render(scene, camera);   // (the studio draws itself)
+    // (the studio draws itself). Paused: the same graded picture you were driving in
+    if (!GR.live) { if (composer && G.state === 'paused') composer.render(); else renderer.render(scene, camera); }
     return;
   }
 
@@ -6617,8 +6692,9 @@ function frame(now) {
       c._ringComp = p.compound;
     }
     if (c.retired && !c.mesh.visible) return;   // recovered by the marshals
-    // the painted blob is only needed when real shadow maps are off
-    if (c.mesh.userData.blobShadow) c.mesh.userData.blobShadow.visible = !shadowsOn();
+    // the soft dark patch where the car meets the road. On its own when shadow
+    // maps are off; with them on, or in the rain, a lighter one still grounds the car
+    { const b = c.mesh.userData.blobShadow; if (b) { b.visible = true; b.material.opacity = shadowsOn() ? 0.62 : 1; } }
     // distant cars drop their small parts (wheel covers, rims, discs, tyre
     // bands): invisible at that range, and ~half of each car's draw calls
     const lod = c.mesh.userData.lodDetail;
@@ -6654,7 +6730,12 @@ function frame(now) {
       });
     }
     if (c.mesh.userData.brakeLight) {
-      c.mesh.userData.brakeLight.color.setHex(p.brake > 0.25 ? 0xff2a00 : 0x661111);
+      // brake lights; in the wet the rear lights flash, as the rules ask
+      const wetL = G.weather && G.weather.wetness > 0.17 && ((G.simTime * 4 + c.driver.id.charCodeAt(0) * 0.13) % 1) < 0.5, lit = p.brake > 0.25 || wetL;
+      if (c._lit !== lit) { c._lit = lit; c.mesh.userData.brakeLight.color.setHex(lit ? 0xff2414 : 0x4a0a0a); }
+      // brake discs: heat up with speed and pedal, cool over a second or two
+      const D = c.mesh.userData.brakeDisc;
+      if (D) { const h = c._bHeat = Math.max(0, Math.min(1, (c._bHeat || 0) + rawDt * (p.brake * Math.min(1, p.speed / 60) * 1.6 - 0.45))); D.emissiveIntensity = h * h * 2.2; }
     }
     if (c.mesh.userData.drsFlap) {
       // flap swings up when DRS is open
@@ -6667,8 +6748,11 @@ function frame(now) {
 
   updateCamera(rawDt);
   padRumble();
-  if (G.player) updateSunRig(G.player.phys.x, G.player.phys.z);
+  if (G.player) { const v = G.player.view || G.player.phys; updateSunRig(v.x, v.z, G.player.mesh.position.y, v.heading); }
+  VIS.update(G.simTime, (G.weather && G.weather.wetness) || 0, G._night);
+  if (G.trackGroup && G.trackGroup.userData.dome) G.trackGroup.userData.dome.position.set(camera.position.x, 0, camera.position.z);
   updateRain(rawDt);
+  updateEffects(rawDt);
   updateDust(rawDt);
   updateHUD();
   updatePitUI();
@@ -6719,7 +6803,9 @@ function frame(now) {
     // screen also smeared the halo, helmet and nose (which don't move relative
     // to an onboard lens) and the braking boards you need to read.
     if (blurPass) blurPass.uniforms.strength.value = (REDUCED_MOTION || G.camMode === 1 || G.camMode === 2) ? 0 :
-      Math.max(0, (G.player.phys.speed - 55) / 90) * 0.12;
+      Math.pow(Math.max(0, Math.min(1, (G.player.phys.speed - 55) / 40)), 1.5) * (G.camMode === 3 ? 0.05 : 0.085);
+    if (blurPass) { const u = blurPass.uniforms, on = G.camMode === 1 || G.camMode === 2; u.time.value = G.simTime; u.aspect.value = camera.aspect;
+      const w = (G.weather && G.weather.raining && G.weather.wetness) || 0; u.drops.value = on && !REDUCED_MOTION && GFX.level < 4 ? VIS.ss(0.12, 0.8, w) : 0; }
     composer.render();
   } else {
     renderer.render(scene, camera);
@@ -7707,5 +7793,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => radioCall(id, null, t), call: HAS_ENG ? radioCall : null };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 150' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 151' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
 })();

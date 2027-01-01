@@ -77,7 +77,7 @@ function racingLineBuild(track, parent, mode) {
   RL.colors = new THREE.BufferAttribute(new Float32Array(col), 3);
   g.setAttribute('color', RL.colors);
   g.setIndex(ia);
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.78,
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, transparent: true, opacity: 0.55,
     depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4, fog: true }));
   m.renderOrder = 2;
   RL.mesh = m; RL.idx = idx; RL.parent = parent;
