@@ -51,7 +51,7 @@ Deleted lap · track limits · pit lap · safety car, VSC or red flag · autopil
    - *Refused:* slicks vs inters vs wets, wetness over 0.25 apart, or grip over 10% apart. Lap and sector gaps still shown.
 3. **Zones.** The lap is cut once per corner, just before the next braking point, so a poor exit is charged to the corner that caused it. Zone losses add up to the lap gap.
 4. **Grip allowance.** Where the reference was not flat out, expected time change = `0.85 x (sqrt(ref grip / this grip) - 1)`. 0.85 was measured: one steady driver, 8 laps on ageing tyres, 4 circuits. Time gained or lost because only one lap had DRS or a tow is taken out too.
-5. **Findings**, each only over a threshold: braking point 7 m, lowest and exit speed 3 km/h, back on throttle (over 60%, averaging 80% for the next 60 m) 10 m, apex line 1 m, coasting 15 m. Only the part grip doesn't explain counts.
+5. **Findings**, each only over a threshold: braking point 7 m, lowest and exit speed 3 km/h, back on throttle (over 60%, averaging 80% for the next 60 m) 10 m, apex line 1 m, coasting 25 m (the trace is sampled every 5 m, so less is noise). On worn tyres a slower corner with nothing wrong on the pedals or the line needs a loss 2.5 times what the tyres explain before it is called a mistake. Only the part grip doesn't explain counts.
 6. **Top three.** Corners that lost 0.04 s or more, biggest first. No visible cause: shown only from 0.10 s, and the card says the cause isn't clear. Contact or yellow flag there: left out and listed.
 7. **One tip per corner**, from the strongest finding, with your reference lap's number.
 

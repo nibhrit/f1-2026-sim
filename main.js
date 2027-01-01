@@ -248,7 +248,7 @@ const GFX = (() => {
     { pr: Math.min(top, 0.85),  sh: 3, bloom: false, lod: 25 },
   ].filter((l, i, a) => i === 0 || JSON.stringify(l) !== JSON.stringify(a[i - 1]));
   const KEY = 'outlap_gfx';
-  let saved = {}; try { saved = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch (e) {}
+  let saved = {}; try { saved = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) {}   // (|| {}: a file holding just `null` used to stop the game starting)
   const RATES = [30, 48, 60, 72, 75, 90, 100, 120, 144, 165, 240];
   const g = {
     levels: L, mode: saved.mode || 'auto', level: 0, lodDist: 120,
@@ -940,7 +940,7 @@ function diffTier(d) {
 // Season standings screen. Read at the start of every session.
 const RACE_PREFS_KEY = 'outlap_race_prefs';
 const racePrefs = (() => {
-  let p = {}; try { p = JSON.parse(localStorage.getItem(RACE_PREFS_KEY) || '{}'); } catch (e) {}
+  let p = {}; try { p = JSON.parse(localStorage.getItem(RACE_PREFS_KEY) || '{}') || {}; } catch (e) {}
   return { difficulty: (p.difficulty >= 0.95 && p.difficulty <= 1.20) ? p.difficulty : 1.06,
            raceDist: ['short', 'half', 'full'].includes(p.raceDist) ? p.raceDist : 'short',
            incidents: ['off', 'realistic', 'chaos'].includes(p.incidents) ? p.incidents : 'realistic' };
@@ -1026,7 +1026,7 @@ document.querySelectorAll('.back-link').forEach(b => {
 // ---------- persistent track records (lap-record per circuit) ----------
 function loadRecords() {
   try {
-    const r = JSON.parse(localStorage.getItem('f1sim_records') || '{}');
+    const r = JSON.parse(localStorage.getItem('f1sim_records') || '{}') || {};
     // (BUILD 144: drop "records" no car could set — a wait on the grid saved as
     // a lap. The quickest circuit takes over 70 s.)
     for (const id in r) if (!(r[id] > 50)) delete r[id];
@@ -1555,8 +1555,12 @@ function autopilotPitCheck(c) {
   const owes = N > 20 && !c.pitted && !c.usedWet;
   const box = (tyre) => { armPit(c); c.boxCall = tyre; showBanner('AUTOPILOT — BOXING', 1.6, '#6fa0ff'); };
   // the weather: the tyre that suits the track about a lap from now
-  const have = tyreCategory(c.phys.compound), want = wantedCategory(have, projectedWetness(1.2));
-  if (want !== have && wantedCategory(have, projectedWetness(2.5)) === want && left >= 1) {
+  // (and, as the AI does, straight to wets when rain is building fast: waiting for
+  // both readings to agree kept it out on slicks for two laps of heavy rain)
+  const have = tyreCategory(c.phys.compound); let want = wantedCategory(have, projectedWetness(1.2));
+  if (want === 1 && have === 0 && wantedCategory(1, projectedWetness(3)) === 2) want = 2;
+  const later = wantedCategory(have, projectedWetness(2.5));
+  if (want !== have && (want > have ? later > have : later < have) && left >= 1) {
     if (c._apWx === want) return;
     c._apWx = want;
     return box(want === 2 ? 'wet' : want === 1 ? 'inter' : suggestBoxTyre(c));
@@ -5045,13 +5049,17 @@ function updateRivalry() {
   }
   st.ahead = meAhead;
   if (!inPit && !rv.retired) {
-    const gBehind = meAhead ? timingGap(rv, me) : null, gAhead = !meAhead ? timingGap(me, rv) : null;
+    // (only when he's the very next car: on the opening lap the whole field is within
+    // a second, and "go get him" about a leader twelve cars up the road is nonsense)
+    const next = Math.abs(pos(me) - pos(rv)) === 1;
+    const gBehind = meAhead && next ? timingGap(rv, me) : null, gAhead = !meAhead && next ? timingGap(me, rv) : null;
+    const drsOK = me.phys.lap >= 2 && !((G.weather && G.weather.wetness) > 0.55) && !(typeof rcDrsBlocked === 'function' && rcDrsBlocked(G));   // (as updateDRS has it)
     if (gBehind != null) {
       if (gBehind < 1.0 && !st.closeCall) { radio(rid + ' IS ' + gBehind.toFixed(1) + 's BEHIND — DEFEND'); st.closeCall = true; }
       if (gBehind > 2.0) st.closeCall = false;
     }
     if (gAhead != null) {
-      if (gAhead < 1.0 && !st.huntCall) { radio(rid + ' ' + gAhead.toFixed(1) + 's AHEAD — DRS RANGE, GO GET HIM'); st.huntCall = true; }
+      if (gAhead < 1.0 && !st.huntCall) { radio(rid + ' ' + gAhead.toFixed(1) + 's AHEAD — ' + (drsOK ? 'DRS RANGE, ' : '') + 'GO GET HIM'); st.huntCall = true; }
       if (gAhead > 2.0) st.huntCall = false;
     }
   }
@@ -7388,8 +7396,13 @@ function checkRetirements() {
   // alone forever.
   if (!G.endTimer && G.player && !G.player.retired && !G.player.finished) {
     const others = G.cars.filter(c => c !== G.player);
-    if (others.length && others.every(c => c.retired || c.finished)) {
-      showBanner('RACE OVER — ALL OTHERS OUT', 3.5, '#ffd12e');
+    // BUILD 152: last on the road with the flag already out? You still get to take
+    // it: your race ends at the line like anyone else's. (It used to stop 3 s after
+    // the car ahead finished, and score you a lap down.) 200 s is the limit, for a
+    // car that's parked.
+    const flagOut = G.firstFinish && G.simTime - G.firstFinish <= 200;
+    if (!flagOut && others.length && others.every(c => c.retired || c.finished)) {
+      showBanner(G.firstFinish ? 'RACE OVER — TIME LIMIT' : 'RACE OVER — ALL OTHERS OUT', 3.5, '#ffd12e');
       G.endTimer = setTimeout(() => {
         // the player is the only runner: hand them the win and classify.
         if (!G.player.finished && !G.player.retired) {
@@ -7793,5 +7806,5 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => radioCall(id, null, t), call: HAS_ENG ? radioCall : null };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 151' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 152' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
 })();

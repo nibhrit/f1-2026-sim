@@ -26,7 +26,7 @@ const AUDIO = (() => {
   let ctx = null;
   let master, noiseBuf = null, engWave = null;
   // sound + music switches survive restarts
-  let prefs = {}; try { prefs = JSON.parse(localStorage.getItem('outlap_audio') || '{}'); } catch (e) {}
+  let prefs = {}; try { prefs = JSON.parse(localStorage.getItem('outlap_audio') || '{}') || {}; } catch (e) {}
   let muted = prefs.sound === false;
   let radioOn = prefs.radio !== false;          // engineer radio (BUILD 116)
   // BUILD 129: radio volume, a setting (LOW / MED / HIGH). The radio used to

@@ -27,11 +27,12 @@ const COACH = (function () {
   const TH = {
     loss: 0.04,        // s: smallest corner loss worth a card
     unclear: 0.10,     // s: ...if the data shows no cause for it
+    worn: 2.5,         // x: a slower corner with no visible cause must cost this many times what the tyres explain
     brakeM: 7,         // m: braking point
     vKmh: 3,           // km/h: minimum / exit speed
     thrM: 10,          // m: back on the throttle
     lineM: 1.0,        // m: racing line at the apex
-    coastM: 15,        // m: neither pedal
+    coastM: 25,        // m: neither pedal (sampled every 5 m: under about 20 m is noise)
     gripLike: 0.015,   // under 1.5% grip difference = like for like
     gripMax: 0.10,     // over 10% = not comparable
     gripK: 0.85,       // share of the simple corner-speed estimate that shows up on the clock
@@ -313,7 +314,7 @@ const COACH = (function () {
     });
     // a card needs time really lost on the clock AND more of it than the grip explains
     out.zones.forEach(z => { z.time = z.net > 0 ? Math.max(0, Math.min(z.net, z.loss)) : Math.min(0, Math.max(z.net, z.loss)); });
-    const cand = out.zones.filter(z => z.time >= TH.loss && !z.disturbed);
+    const cand = out.zones.filter(z => z.time >= TH.loss && !z.disturbed && !z.tyres);
     const big = (a, b) => b.time - a.time || a.s0 - b.s0; cand.sort(big);
     // a loss with a cause you can act on comes before one without; a small loss
     // with no visible cause isn't worth a card at all
@@ -336,8 +337,8 @@ const COACH = (function () {
       const zone = Math.max(0, r.sMin - r.brake), exp = zone * (1 / z.ratio - 1);
       const early = r.brake - c.brake - exp;
       z.brakeDiff = r.brake - c.brake;
-      if (early >= TH.brakeM) { add('brake', false, 'You braked ' + f(z.brakeDiff) + ' m earlier than your reference lap.', c.brake, r.brake, 'm'); F.brake = 'early'; }
-      else if (early <= -TH.brakeM) { add('brake', true, 'You braked ' + f(-z.brakeDiff) + ' m later than your reference lap.', c.brake, r.brake, 'm'); F.brake = 'late'; }
+      if (early >= TH.brakeM && z.brakeDiff >= TH.brakeM) { add('brake', false, 'You braked ' + f(z.brakeDiff) + ' m earlier than your reference lap.', c.brake, r.brake, 'm'); F.brake = 'early'; }
+      else if (early <= -TH.brakeM && -z.brakeDiff >= TH.brakeM) { add('brake', true, 'You braked ' + f(-z.brakeDiff) + ' m later than your reference lap.', c.brake, r.brake, 'm'); F.brake = 'late'; }
     } else if (c.brake != null && r.brake == null) { add('brake', false, 'You braked here. On your reference lap you didn\'t.', c.brake, null, 'm'); F.brake = 'extra'; }
     else if (c.brake == null && r.brake != null) { add('brake', true, 'You didn\'t brake here. On your reference lap you did.', null, r.brake, 'm'); F.brake = 'none'; }
     // slowest point
@@ -359,6 +360,9 @@ const COACH = (function () {
 
     // one thing to try, from the strongest finding, with the reference's number
     if (Math.min(z.net, z.loss) < TH.loss) return;
+    // On worn tyres a slower corner alone isn't a mistake: with nothing wrong on the
+    // pedals or the line, the loss must be well clear of what the tyres explain.
+    if (!F.off && !F.brake && F.throttle !== 'bad' && !F.line && !F.coast && z.gripLoss > 0 && z.loss < TH.worn * z.gripLoss + TH.loss) { z.tyres = true; return; }
     const before = r.brake != null ? f(Math.max(0, z.corner.apex - r.brake)) : null;
     const onExit = z.exit > z.entry;
     const say = (tip, advice) => { z.tip = tip; z.advice = advice; };

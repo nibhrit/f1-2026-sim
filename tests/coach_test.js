@@ -145,6 +145,12 @@ console.log('\nTraffic, DRS, conditions');
   ok('wets vs slicks: refused', c(m({ compound: 'wet', wet: 0.8, grip: 0.7 }), m({})).level === 'none');
   ok('damp vs dry on slicks: refused', c(m({ wet: 0.4, grip: 0.95 }), m({})).level === 'none');
   ok('much less grip: refused', c(m({ grip: 0.85 }), m({})).level === 'none');
+  { // (QA, BUILD 152) ageing tyres, driven the same way: a slower corner alone is not a mistake, and no sentence makes nonsense
+    const { C, T } = fresh(); drive(C, T); const q = drive(C, T, { g: 0.94, vmin: [28.2, 26.3, 23.5], brake: [91, 91, 91] }).result;
+    ok('worn tyres, slower corners, same pedals: no card', q.top.length === 0, q.top.map(z => [z.time, z.gripLoss, z.evidence.map(e => e.text)]));
+    ok('...never "braked -1 m later"', q.zones.every(z => z.evidence.every(e => !/ -\d/.test(e.text))), q.zones.map(z => z.evidence.map(e => e.text)));
+    const p = drive(C, T, { g: 0.94, vmin: [28.2, 26.3, 23.5], brake: [91, 91, 91], hold: [25, 75, 45] }).result;
+    ok('...but a late throttle on the same tyres is still found', p.top[0] && p.top[0].corner.i === 1 && p.top[0].evidence.some(e => e.kind === 'throttle' && !e.good), p.top.map(z => z.evidence.map(e => e.text))); }
   // 6% less grip, driven exactly as 6% less grip allows
   const k = Math.sqrt(0.94);
   r = drive(C, T, { g: 0.94, vmin: BASE.vmin.map(v => v * k), brake: BASE.brake.map((b, i) => b / 0.94) }, { compound: 'hard' }).result;

@@ -22,7 +22,7 @@
   'use strict';
   const PREF_KEY = 'outlap_pad';
   const prefs = (() => {
-    let p = {}; try { p = JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch (e) {}
+    let p = {}; try { p = JSON.parse(localStorage.getItem(PREF_KEY) || '{}') || {}; } catch (e) {}
     return {
       rumble: p.rumble !== false,
       sens: ['soft', 'normal', 'sharp'].includes(p.sens) ? p.sens : 'normal',
