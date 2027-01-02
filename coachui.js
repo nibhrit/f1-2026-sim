@@ -188,6 +188,9 @@ const COACHUI = (function () {
   // o: { on, scene, car, track, lapNo, t, compound, wet, x, z }
   function ghost(o) {
     if (!o.on) { if (gh.mesh) gh.mesh.visible = false; gh.lap = -1; return; }
+    if (o.pose) {                                                         // Time Trial: a recorded lap, place and rotation
+      if (!gh.mesh) gh.mesh = buildGhost(o.car, o.scene); const q = o.pose; place(q.x, q.z, q.h, o.track.nearest(q.x, q.z, gh.idx == null ? null : gh.idx, 40), o); return;
+    }
     if (gh.lap !== o.lapNo) { gh.lap = o.lapNo; gh.ref = COACH.ghostRef(o); gh.st.k = 0; }
     if (!gh.ref) { if (gh.mesh) gh.mesh.visible = false; return; }
     if (!gh.mesh) gh.mesh = buildGhost(o.car, o.scene);
@@ -195,15 +198,19 @@ const COACHUI = (function () {
     if (!COACH.ghostAt(gh.ref, o.t, s)) { gh.mesh.visible = false; return; }
     const i = t.idxAtDist(s.s), j = (i + t.n - 1) % t.n, f = Math.max(0, Math.min(1, (t.dist[i] - s.s) / (t.length / t.n)));   // between sample j and i
     const mix = a => a[i] + (a[j] - a[i]) * f, x = mix(t.px) + mix(t.nx) * s.lat, z = mix(t.pz) + mix(t.nz) * s.lat;
-    const dx = x - o.x, dz = z - o.z, d = Math.sqrt(dx * dx + dz * dz), op = 0.55 * Math.max(0, Math.min(1, (d - 3) / 8));   // fades out on top of you
+    place(x, z, Math.atan2(mix(t.tx), mix(t.tz)), i, o);
+  }
+  // see-through, and fading out when it's on top of you
+  function place(x, z, h, i, o) {
+    const dx = x - o.x, dz = z - o.z, d = Math.sqrt(dx * dx + dz * dz), op = 0.55 * Math.max(0, Math.min(1, (d - 3) / 8)); gh.idx = i;
     gh.mesh.visible = op > 0.02 && d < 600; if (!gh.mesh.visible) return;
     gh.mesh.userData.skin.opacity = op;
-    gh.mesh.position.set(x, t.surfaceY(x, z, i) + 0.05, z);
-    gh.mesh.rotation.y = Math.atan2(mix(t.tx), mix(t.tz));
+    gh.mesh.position.set(x, o.track.surfaceY(x, z, i) + 0.05, z);
+    gh.mesh.rotation.y = h;
   }
   function clearGhost(scene) {
     if (gh.mesh) { try { scene.remove(gh.mesh); gh.mesh.children[0].geometry.dispose(); gh.mesh.children.forEach(m => m.material.dispose()); } catch (e) {} }
-    gh.mesh = null; gh.ref = null; gh.lap = -1;
+    gh.mesh = null; gh.ref = null; gh.lap = -1; gh.idx = null;
   }
 
   return { open, goBack, render, tip, tick, clearTip, ghost, clearGhost, _gh: gh, get selected() { return sel; }, set selected(l) { sel = l; } };

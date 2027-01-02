@@ -648,7 +648,7 @@
   body.short #pit-ui .pu-box { padding:8px 18px; }
   body.short #pit-stationary { font-size:30px; }
 </style>
-<link rel="stylesheet" href="ui.css?v=154">
+<link rel="stylesheet" href="ui.css?v=155">
 </head>
 <body>
 <canvas id="game-canvas" role="img" aria-label="The race, in 3D"></canvas>
@@ -680,6 +680,7 @@
           <button class="btn" data-mode="race">Race</button>
         </div>
       </section>
+      <button class="btn hm-mode" id="btn-trial" title="Alone against the clock: your best lap, your ghost, a leaderboard for every circuit"><b class="h">Time Trial</b><small id="hm-trial-sub">You, the clock and your ghost</small></button>
       <button class="btn hm-mode" data-mode="season"><b class="h">Season</b><small id="hm-season-sub"></small></button>
       <button class="btn hm-mode" id="btn-garage" title="See the cars up close: turn them round, zoom in, spin the wheels"><b class="h">Garage</b><small>All 11 cars, up close</small></button>
       <button class="btn hm-mode" id="btn-past-seasons" title="Every season you've raced: qualifying and race results for each round"><b class="h">Records and statistics</b><small id="hm-records-sub"></small></button>
@@ -845,6 +846,14 @@
   </div>
 </div>
 
+<!-- TIME TRIAL (timetrial.js, trialui.js) -->
+<div id="screen-trial" class="screen hidden">
+  <button class="back-link" id="tt-back">&larr; Home</button>
+  <h2 class="screen-head" id="tt-head">Time Trial</h2>
+  <div class="screen-sub" id="tt-sub"></div>
+  <div id="tt-body"></div>
+</div>
+
 <!-- RACE REPLAY (replay.js, replayui.js) -->
 <section id="replay" class="hidden" aria-label="Race replay">
   <header class="rp-top">
@@ -951,6 +960,8 @@
     <button class="btn hidden" id="btn-endq">End qualifying<small>Keep my time</small></button>
     <button class="btn hidden" id="btn-skipq">Skip qualifying</button>
     <button class="btn hidden" id="btn-endrace">End race now<small>Take the projected result</small></button>
+    <button class="btn hidden" id="btn-tt-again">Restart lap<small>R, any time</small></button>
+    <button class="btn hidden" id="btn-tt-end">End session<small>See your laps</small></button>
     <button class="btn hidden" id="btn-recover">Back to the pits<small>Car repaired</small></button>
     <button class="btn" id="btn-restart2">Restart session</button>
     <button class="btn" id="btn-menu2">Main menu</button>
@@ -976,13 +987,15 @@
   <div class="hud-panel" id="timing">
     <div class="t-row"><span class="t-label">Current</span><span class="t-val" id="cur-time">--:--.---</span></div>
     <div class="t-row"><span class="t-label">Last</span><span class="t-val" id="last-time">--:--.---</span></div>
-    <div class="t-row"><span class="t-label">Best</span><span class="t-val" id="best-time">--:--.---</span></div>
+    <div class="t-row"><span class="t-label" id="best-label">Best</span><span class="t-val" id="best-time">--:--.---</span></div>
     <div class="t-row"><span class="t-label">Delta</span><span class="t-val" id="delta-time">--</span></div>
+    <div class="t-row tt-only"><span class="t-label">Personal best</span><span class="t-val" id="pb-time">--:--.---</span></div>
     <div id="sector-row">
       <span class="sec" id="sec0">S1 --.-</span>
       <span class="sec" id="sec1">S2 --.-</span>
       <span class="sec" id="sec2">S3 --.-</span>
     </div>
+    <div id="tt-line" class="tt-only" role="status"></div>
     <div id="coach-line"></div>
   </div>
   <!-- BUILD 133: broadcast tower — red position box + lap counter on top, tower rows below -->
@@ -1103,7 +1116,7 @@
 
 <!-- shown only if the game couldn't start: says why, and offers another go -->
 <div id="boot-fail" class="hidden" role="alert"><div><h2 id="bf-t">The game didn't load</h2><p id="bf-m"></p><button class="btn accent" id="bf-go">Try again</button></div></div>
-<script src="beta.js?v=154"></script>
+<script src="beta.js?v=155"></script>
 <!-- three.js r128 (MIT, vendor/three/LICENSE), served with the game: nothing it needs comes from another site -->
 <script src="vendor/three/three.min.js"></script>
 <script src="vendor/three/CopyShader.js"></script>
@@ -1115,35 +1128,37 @@
 <script src="vendor/three/MaskPass.js"></script>
 <script src="vendor/three/ShaderPass.js"></script>
 <script src="vendor/three/UnrealBloomPass.js"></script>
-<script src="tiltmath.js?v=154"></script>
-<script src="gamepad.js?v=154"></script>
-<script src="touch.js?v=154"></script>
-<script src="trackdata.js?v=154"></script>
-<script src="tracks.js?v=154"></script>
-<script src="audio.js?v=154"></script>
-<script src="visuals.js?v=154"></script>
-<script src="carmodel.js?v=154"></script>
-<script src="elevations.js?v=154"></script>
-<script src="trackbuilder.js?v=154"></script>
-<script src="pitlane.js?v=154"></script>
-<script src="scenery.js?v=154"></script>
-<script src="racelines.js?v=154"></script>
-<script src="racingline.js?v=154"></script>
-<script src="physics.js?v=154"></script>
-<script src="personality.js?v=154"></script>
-<script src="ai.js?v=154"></script>
-<script src="rules.js?v=154"></script>
-<script src="racecontrol.js?v=154"></script>
-<script src="globe.js?v=154"></script>
-<script src="coach.js?v=154"></script>
-<script src="coachui.js?v=154"></script>
-<script src="career.js?v=154"></script>
-<script src="careerui.js?v=154"></script>
-<script src="engineer.js?v=154"></script>
-<script src="homeui.js?v=154"></script>
-<script src="replay.js?v=154"></script>
-<script src="replayui.js?v=154"></script>
-<script src="main.js?v=154"></script>
+<script src="tiltmath.js?v=155"></script>
+<script src="gamepad.js?v=155"></script>
+<script src="touch.js?v=155"></script>
+<script src="trackdata.js?v=155"></script>
+<script src="tracks.js?v=155"></script>
+<script src="audio.js?v=155"></script>
+<script src="visuals.js?v=155"></script>
+<script src="carmodel.js?v=155"></script>
+<script src="elevations.js?v=155"></script>
+<script src="trackbuilder.js?v=155"></script>
+<script src="pitlane.js?v=155"></script>
+<script src="scenery.js?v=155"></script>
+<script src="racelines.js?v=155"></script>
+<script src="racingline.js?v=155"></script>
+<script src="physics.js?v=155"></script>
+<script src="personality.js?v=155"></script>
+<script src="ai.js?v=155"></script>
+<script src="rules.js?v=155"></script>
+<script src="racecontrol.js?v=155"></script>
+<script src="globe.js?v=155"></script>
+<script src="coach.js?v=155"></script>
+<script src="coachui.js?v=155"></script>
+<script src="career.js?v=155"></script>
+<script src="careerui.js?v=155"></script>
+<script src="engineer.js?v=155"></script>
+<script src="homeui.js?v=155"></script>
+<script src="replay.js?v=155"></script>
+<script src="replayui.js?v=155"></script>
+<script src="timetrial.js?v=155"></script>
+<script src="trialui.js?v=155"></script>
+<script src="main.js?v=155"></script>
 <script>
 // Did it start? main.js sets OUTLAP_READY on its last line.
 window.addEventListener('load', function () {

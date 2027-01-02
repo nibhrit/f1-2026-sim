@@ -469,6 +469,7 @@ function focusHead(s) {
 // never changed); CR.on says whether Season mode is running for the career.
 const CR = { on: false, me: null, prev: null, warn: '' };
 const HAS_REPLAY = typeof REPLAY !== 'undefined' && typeof REPLAYUI !== 'undefined';
+const HAS_TRIAL = typeof TRIAL !== 'undefined' && typeof TRIALUI !== 'undefined' && HAS_REPLAY;      // (its ghost is a one-car recording)
 const HAS_CAREER = typeof CAREER !== 'undefined' && typeof CAREERUI !== 'undefined';
 function playerDriver() { return (CR.on && CR.me) || DRIVERS.find(d => d.player) || DRIVERS[0]; }
 function driverById(id) { return CR.on && CR.me && CR.me.id === id ? CR.me : DRIVERS.find(d => d.id === id); }
@@ -650,6 +651,8 @@ window.addEventListener('keydown', e => {
     G.autopilot = !G.autopilot;
     showBanner(G.autopilot ? 'AUTOPILOT ON' : 'AUTOPILOT OFF', 1.5, '#6fa0ff');
   }
+  if (G.tt && G.state === 'driving' && (e.code === 'KeyR' || e.code === 'KeyP')) { if (G.raceStarted) ttRestart(); return; }
+  if (G.tt && G.state === 'driving' && e.code === 'KeyG') { ttGhostNext(); return; }
   if (e.code === 'KeyR' && G.state === 'driving' && G.player) { G.player.phys.resetToTrack(); if (HAS_COACH) COACH.spoil('moved'); }
   if (e.code === 'KeyG' && G.state === 'driving') {
     G.assists.ghost = !G.assists.ghost; saveAssists(); syncAssistButtons();
@@ -814,6 +817,7 @@ document.querySelectorAll('#screen-main .btn[data-mode]').forEach(b => {
   b.addEventListener('click', () => {
     const m = b.dataset.mode;
     if (m === 'season') { openSeason(); return; }
+    G.tt = null;
     G.weekend = (m === 'gp');
     G.mode = G.weekend ? 'practice' : m;
     const label = G.weekend ? 'Full weekend: practice, qualifying, race' : ({ practice: 'Practice', qualify: 'Qualifying', race: 'Race' })[m] || m;
@@ -1154,6 +1158,7 @@ function backToMenu() {
   // that straddle the line, could be halfway down the pit lane)
   if (G.seasonActive && G.mode === 'race' && G.raceStarted && G.player && !G.player.finished) saveRaceSnapshot();
   teardownSession();
+  G.tt = null; document.body.classList.remove('tt'); ttLabels();
   G.state = 'menu';
   G.weekend = false;
   G.seasonActive = false;
@@ -1181,7 +1186,8 @@ function togglePause() {
     const showEndRace = G.mode === 'race' && G.raceStarted && G.player && !G.player.finished && !G.player.retired;
     $('btn-endrace').classList.toggle('hidden', !showEndRace);
     // BUILD 134: practice / qualifying — stuck or damaged? back to the garage
-    const showRec = (G.mode === 'practice' || G.mode === 'qualify') && G.raceStarted && G.player && !G.player.pitState && !G.qualiFlag;
+    $('btn-tt-again').classList.toggle('hidden', !(G.tt && G.raceStarted)); $('btn-tt-end').classList.toggle('hidden', !G.tt);
+    const showRec = !G.tt && (G.mode === 'practice' || G.mode === 'qualify') && G.raceStarted && G.player && !G.player.pitState && !G.qualiFlag;
     $('btn-recover').classList.toggle('hidden', !showRec);
     syncDiffUI();
     showScreen('pause');
@@ -1821,6 +1827,8 @@ function openTrack() {
 }
 
 function startSession() {
+  if (G.tt && !(G.mode === 'practice' && !G.weekend && !G.seasonActive)) G.tt = null;      // (a Time Trial is a practice session with its own rules)
+  document.body.classList.toggle('tt', !!G.tt); ttLabels();
   teardownSession();
   applyRacePrefs();   // the saved settings — restoreRace() overrides for a resumed race
   // (2.2) the AI's dice for this session; ?aiseed=123 replays the same ones
@@ -1877,7 +1885,7 @@ function startSession() {
   // remember whether a record already existed (so the banner means "beaten", not "first lap")
   G.hadRecord = loadRecords()[G.trackDef.id] != null;
 
-  const me = playerDriver();
+  const me = G.tt ? G.tt.driver : playerDriver();
 
   // resuming a season race exactly where it was left
   const snap = G.pendingRaceSnap;
@@ -1954,14 +1962,15 @@ function startSession() {
   } else {
     // practice / qualify: player alone
     setTyreWearScale(1);
-    rollWeather();
+    if (G.tt) ttWeather(); else rollWeather();
     const car = makeCar(me, G.track);
     const slot = gridSlot(G.track, 0);
     car.phys.placeAt(slot.x, slot.z, slot.angle);
     G.cars.push(car);
     G.player = car;
     car._outOfGrid = true;               // the run to the line isn't a timed lap (BUILD 144)
-    if (G.mode === 'qualify') {
+    if (G.tt) ttBegin();
+    else if (G.mode === 'qualify') {
       startQualiSim();
       G.qualiTime = QUALI_TIME;
       G.qualiFlag = false;
@@ -2450,8 +2459,11 @@ function onPlayerLapComplete() {
   // BUILD 144: the first time over the line — off the grid, or from the start
   // of a practice / qualifying run — isn't a lap. Sit on the grid for 20 s and
   // that wait used to go down as a 20 s best lap, last sector and track record.
+  // Time Trial from a standing start: the clock has been running since the lights, this is only the line going by
+  if (G.tt && G.tt.launch) { G.tt.launch = false; G.curCheckpoints = []; if (HAS_COACH) COACH.lap({ outLap: true, time: 0 }); return; }
   const outLap = !!p._outOfGrid;
   p._outOfGrid = false;
+  if (G.tt && !outLap) ttClose();
   const lapTime = outLap ? 0 : G.simTime - p.curLapStart;
   // close out sector 3 (from last sector boundary to the line)
   if (!outLap) finishSector(2, G.simTime - G.sectorEntryTime);
@@ -2477,8 +2489,9 @@ function onPlayerLapComplete() {
       $('best-time').textContent = fmtTime(lapTime);
       G.bestCheckpoints = G.curCheckpoints.slice();
       G.pbLapSectors = G.curSectors.slice(); // this lap's sectors become the green benchmark
-      const newRecord = saveRecord(G.trackDef.id, lapTime);
-      if (newRecord && G.hadRecord) showBanner('NEW TRACK RECORD  ' + fmtTime(lapTime), 2.6, '#ffd12e');
+      const newRecord = !G.tt && saveRecord(G.trackDef.id, lapTime);      // (Time Trial has its own book: fresh tyres every lap)
+      if (G.tt) { /* (it says it its own way: ttLap) */ }
+      else if (newRecord && G.hadRecord) showBanner('NEW TRACK RECORD  ' + fmtTime(lapTime), 2.6, '#ffd12e');
       else if (p.lapTimes.length > 1) showBanner('NEW BEST LAP  ' + fmtTime(lapTime), 2.2, '#a640ff');
     }
     const d = p.bestLap ? lapTime - p.bestLap : 0;
@@ -2487,6 +2500,7 @@ function onPlayerLapComplete() {
     el.className = 't-val ' + (d <= 0 ? 'delta-neg' : 'delta-pos');
   }
   if (HAS_COACH) coachLap(p, lapTime, outLap, invalid);
+  if (G.tt) ttLap(lapTime, outLap, invalid);
   G.curCheckpoints = [];
   // start a fresh lap of sectors and start timing again. BUILD 121: the bars
   // of the lap just completed (S3's colour included) stay up for 4 s before
@@ -2606,7 +2620,7 @@ function recordCheckpoint() {
   if (G.curCheckpoints[bucket] == null) G.curCheckpoints[bucket] = now;
   // prefer the best VALID lap; fall back to the fastest lap of any kind so a
   // deleted lap doesn't leave you with no delta reference
-  const ref = G.bestCheckpoints || G.refCheckpoints;
+  const ref = G.tt ? (G.tt.launch ? null : G.tt.ref) : G.bestCheckpoints || G.refCheckpoints;
   if (!ref) return;
   if (G.simTime - deltaPaintT < 0.1 && G.simTime >= deltaPaintT) return;   // ~10 updates a second is plenty
   deltaPaintT = G.simTime;
@@ -2618,7 +2632,7 @@ function recordCheckpoint() {
   const d = now - rt;
   const el = $('delta-time');
   el.textContent = (d >= 0 ? '+' : '') + d.toFixed(2);
-  el.className = 't-val ' + (d <= 0 ? 'delta-neg' : 'delta-pos');
+  el.className = 't-val ' + (HAS_TRIAL ? TRIAL.deltaClass(d) : d <= 0 ? 'delta-neg' : 'delta-pos');
 }
 
 // ---------- driving coach (2.2: coach.js, coachui.js) ----------
@@ -2661,7 +2675,8 @@ function coachFrame(alpha) {
   COACHUI.tick(G.simTime);
   const c = G.player; if (!c) return;
   const v = c.view || c.phys;
-  COACHUI.ghost({ on: !!G.assists.ghost && (G.mode === 'practice' || G.mode === 'qualify') && G.raceStarted && !c._outOfGrid && !c.pitState && !c.finished,
+  const tg = G.tt ? ttGhost(G.simTime - c.curLapStart - (1 - alpha) * FIXED) : null;
+  COACHUI.ghost({ pose: tg, on: G.tt ? !!tg : !!G.assists.ghost && (G.mode === 'practice' || G.mode === 'qualify') && G.raceStarted && !c._outOfGrid && !c.pitState && !c.finished,
     scene, car: c.mesh, track: G.track, lapNo: c.phys.lap, t: G.simTime - c.curLapStart - (1 - alpha) * FIXED, compound: c.phys.compound, wet: G.weather.wetness || 0, x: v.x, z: v.z });
 }
 function openCoach(from) {
@@ -4768,6 +4783,9 @@ function updateLapPanel() {
   } else if (G.mode === 'qualify') {
     $('lap-val').textContent = String(G.qualiLapsDone);
     $('lap-label').textContent = 'LAPS DONE';
+  } else if (G.tt) {
+    const n = G.tt.laps.length, of = G.tt.cfg.laps; $('lap-val').textContent = of ? Math.min(n + 1, of) + ' / ' + of : String(n);
+    $('lap-label').textContent = of ? 'LAP' : 'LAPS DONE';
   } else {
     $('lap-val').textContent = String(p.lapTimes.length);
     $('lap-label').textContent = 'LAPS DONE';
@@ -6583,6 +6601,7 @@ function updateCountdown(dt) {
           if (c.ai.onLightsOut) c.ai.onLightsOut();   // (2.2) a human reaction each, not one instant for all
         }
       });
+      if (G.tt) ttLights();
       if (redRestart) { if (typeof rcRedLightsOut === 'function') rcRedLightsOut(G); }
       else if (typeof rcInit === 'function') rcInit(G);   // BUILD 111: race control
       AUDIO.beep(880, 0.5, 0.16);
@@ -7323,6 +7342,7 @@ function updateDRS() {
 function checkSessionRecovery() {
   const c = G.player;
   if (!c || G.state !== 'driving' || !(G.mode === 'practice' || G.mode === 'qualify')) return;
+  if (G.tt) return;                            // (Time Trial puts you back at the start instead)
   const p = c.phys;
   if (c.pitState || c.finished) { c._wreckT = null; return; }
   if (c._recoverReq) { c._recoverReq = false; recoverToPits(c, 'BACK TO THE PITS'); return; }
@@ -7787,6 +7807,7 @@ function stepSim(dt) {
   for (const c of G.cars) { if (c.contactCd > 0) c.contactCd -= dt; if (c.phys.dmgCd > 0) c.phys.dmgCd -= dt; }
   checkTrackLimits(dt);
   if (HAS_REPLAY && started && G.mode === 'race') recStep();
+  if (G.tt && started) ttStep();
 }
 
 // ---------- race replay (BUILD 154: replay.js, replayui.js) ----------
@@ -7906,6 +7927,108 @@ function replayCamera(dt) {
 if (HAS_REPLAY) REPLAYUI.init({ RP, REC, open: replayOpen, close: replayClose, follow: replayFollow, seek: replaySeek, swatch: teamSwatch, time: fmtTime, mode: () => recMode,
   show: showScreen, lowq: LOWQ, tracks: id => TRACKS.find(t => t.id === id), followed: () => G.cars.indexOf(G.player) });
 
+// ---------- Time Trial (BUILD 155: timetrial.js, trialui.js) ----------
+// A practice session, alone on the track, with fixed conditions and fresh tyres
+// every lap. The lap clock, sectors, delta and track limits are the same ones
+// every other mode uses; here they are only judged, kept and compared.
+function ttStart(cfg) {
+  leaveCareer(); G.weekend = false; G.seasonActive = false; G.mode = 'practice'; G.raceType = 'full';
+  const def = TRACKS.find(t => t.id === cfg.track) || TRACKS[0], seat = DRIVERS.find(d => d.team === cfg.team) || DRIVERS[0], book = TRIALUI.book;
+  G.trackDef = def; G.autopilot = false;
+  G.tt = { cfg: Object.assign({}, cfg, { track: def.id, team: seat.team }), driver: Object.assign({}, seat, { player: true, name: book.name || 'You' }), judge: null, rec: null, launch: false, laps: [], by: {}, g: null, kind: null, pb: null, ref: null, refPB: null, wreck: null, endAt: null };
+  startSession();
+}
+// the Pit button and the P key put you back at the start here
+function ttLabels() {
+  const on = !!G.tt, k = document.querySelector('.tc-btn[data-k="KeyP"]'), h = x => [...document.querySelectorAll('#controls-hint .kc')].find(c => c.querySelector('kbd') && c.querySelector('kbd').textContent === x), r = h('R'), p = h('P'), b = $('best-label');
+  if (k) k.textContent = on ? 'Restart' : 'Pit'; if (r && r.lastChild) r.lastChild.nodeValue = on ? 'Restart lap' : 'Reset'; if (p) p.style.display = on ? 'none' : ''; if (b) b.textContent = on ? 'Session best' : 'Best';
+}
+const ttCond = () => TRIAL.COND[G.tt.cfg.cond] || TRIAL.COND.dry;
+const ttKey = kind => Object.assign({}, G.tt.cfg, { kind });
+function ttWeather() {
+  const w = G.weather, c = ttCond(); Object.assign(w, { wetness: c.wet, target: c.wet, trend: 0, peak: c.wet, raining: c.rain, scenario: c.wet ? 'steady' : 'dry', arriveFrac: 1, arriveLap: 0, _wxDir: 0, _visWet: 0, _hintRain: true, _hintWet: true, _hintDry: true, hintCd: 1e9, forecast: c.name.toUpperCase() });
+  setWetness(c.wet);
+}
+// Laps of one kind (a flying lap, or one from a standing start) have their own best, ghost and sectors
+function ttUse(kind) {
+  const tt = G.tt, sec = x => (x == null ? null : x / 1000), k = ttKey(kind), pb = TRIALUI.book.pb(k); tt.kind = kind;
+  let o = tt.by[kind]; if (!o) { o = tt.by[kind] = { pb: null, last: null, lastCp: null }; TRIALUI.ghost(k, G.track.length).then(r => { if (!o.pb) o.pb = r; }); }
+  tt.pb = pb; tt.g = o; tt.refPB = pb && pb.cp ? pb.cp.map(sec) : null; G.sectorSB = pb ? pb.best.map(sec) : [null, null, null]; G.sectorPB = [null, null, null]; ttRef();
+}
+function ttRef() { const tt = G.tt; tt.ref = tt.cfg.ghost === 'last' && tt.g.lastCp ? tt.g.lastCp : tt.refPB; }
+// the session is ready: your bests, your ghost, and the first run
+function ttBegin() { G.tt.judge = new TRIAL.Judge(G.track.length); ttRestart(true); G.state = 'driving'; }
+// Back to where a run begins: on the move some way before the line, or on the grid.
+// Repaired, tyres fresh and warm. Nothing is rebuilt, so it takes no time at all.
+function ttRestart(first) {
+  const tt = G.tt, c = G.player, p = c.phys, t = G.track, standing = tt.cfg.start === 'standing'; ttUse(standing ? 'standing' : 'flying'); tt.rec = null; tt.judge.live = false; tt.wreck = null; tt.launch = false; tt.lost = null; c.lapInvalid = false; c.limitTimer = 0; c._limitFlagged = false; c.pitState = null; c.pitArmed = false; c._outOfGrid = true;
+  p.dead = false; p.dmgWing = p.dmgFloor = p.puncture = 0; p.setTyre(ttCond().tyre); p.tyreTemp = 0.75; p.inPit = false; p.steer = p.throttle = p.brake = 0;
+  if (standing) { const s = gridSlot(t, 0); p.placeAt(s.x, s.z, s.angle); }
+  else { const k = ttRunUp(), lat = t._raceLine ? t._raceLine[k] : 0, a = t.posAt(k, lat); p.placeAt(a.x, a.z, Math.atan2(t.tx[k], t.tz[k])); p.trackIdx = k; p._syncProgress(true); p.speed = rcRefProfile(t)[k] * (tt.cfg.cond === 'dry' ? 0.93 : tt.cfg.cond === 'damp' ? 0.82 : 0.72); p.gearN = 8; p._drivetrain(); }
+  p.totalDist = p.lapDist - t.length; p._lastCrossDist = -1e9; p._backPending = 0; p.lap = 0; p.crossedLine = false; if (c._prev) { c._prev.x = p.x; c._prev.z = p.z; c._prev.h = p.heading; }
+  G.curCheckpoints = []; G.curSectors = [null, null, null]; G.curSectorCls = [null, null, null]; G.curSec = 0; G.sectorHold = 0; G.sectorEntryTime = G.simTime; if (typeof clearSectorBars === 'function') clearSectorBars(); $('delta-time').textContent = '--'; $('delta-time').className = 't-val'; c.curLapStart = G.simTime;
+  if (HAS_COACH) { COACH.spoil('moved'); COACH.lap({ outLap: true, time: 0 }); COACHUI._gh.idx = null; }
+  if (standing) { G.raceStarted = false; G.countdown = { phase: 0, t: first ? 1.2 : 0.3 }; } else { G.raceStarted = true; G.countdown = null; lightsEl.style.display = 'none'; }
+  // the camera is there at once, instead of flying across the circuit
+  try { c.view = null; camHead = null; c.mesh.position.set(p.x, t.surfaceY(p.x, p.z, p.trackIdx) + 0.05, p.z); c.mesh.rotation.y = p.heading; updateCamera(1); } catch (e) {}
+  if (first) showBanner(standing ? 'STANDING START — THE CLOCK STARTS WITH THE LIGHTS' : 'ROLLING START — THE CLOCK STARTS AT THE LINE', 3);
+  TRIALUI.lost(null); TRIALUI.hud(tt); updateLapPanel();
+}
+// where a rolling run begins: a straight bit of road 350 to 950 m before the line
+function ttRunUp() {
+  const t = G.track; if (t._ttRun != null) return t._ttRun; let best = t.idxAtDist(t.length - 600), score = 1e9;
+  for (let d = 350; d <= 950; d += 20) { let c = 0; for (let x = -20; x <= 130; x += 10) c = Math.max(c, Math.abs(t.curv[t.idxAtDist(t.length - d + x)])); const s = c * 1000 + Math.abs(d - 550) / 400; if (s < score) { score = s; best = t.idxAtDist(t.length - d); } }
+  return (t._ttRun = best);
+}
+function ttLights() { const tt = G.tt, c = G.player; c._outOfGrid = false; c.curLapStart = 0; tt.launch = true; G.sectorEntryTime = 0; tt.judge.reset(c.phys.lapDist - G.track.length); ttRecord(); }
+function ttRecord() { G.tt.rec = new REPLAY.Recorder({ id: 'x', when: 0, track: G.trackDef.id, gp: G.trackDef.gp, L: G.track.length, laps: 1, cars: [{ id: 'me', code: 'ME', name: G.tt.driver.name, team: G.tt.cfg.team, me: true }] }, { hz: 20, maxBytes: 1e6 }); G.tt.snap = [{}]; }
+function ttStep() {
+  const tt = G.tt, c = G.player, p = c.phys, t = G.track, now = G.simTime; p.tyreWearKm = 0;
+  if (tt.endAt != null && now >= tt.endAt) { ttEnd(); return; }
+  if (p.dead) { if (tt.wreck == null) { tt.wreck = now; showBanner('CRASH — BACK TO THE START', 1.6, '#ff8a85'); } else if (now - tt.wreck > 1.6) { if (!tt.endAt) ttRestart(); return; } }
+  if (c._outOfGrid) return;
+  const off = Math.abs(t.lateral(p.x, p.z, p.trackIdx)) > t.width / 2 + 1.9;
+  const why = tt.judge.step({ s: p.lapDist, x: p.x, z: p.z, off, limits: c._limitFlagged, pit: !!c.pitState, dead: p.dead, auto: G.autopilot });
+  if (why) { tt.lost = why; c.lapInvalid = true; TRIALUI.lost(why); showBanner('LAP INVALID — ' + TRIAL.REASONS[why].toUpperCase(), 2.4, '#ff8a85'); }
+  const at = now - c.curLapStart; if (tt.rec && tt.rec.due(at)) { recSnap(c, tt.snap[0]); tt.rec.sample(at, tt.snap, { wet: G.weather.wetness, rc: 'green' }); }
+}
+// over the line: is it a lap?
+function ttClose() { const r = G.tt.judge.close(); if (!r.ok) { G.player.lapInvalid = true; G.tt.lost = G.tt.lost || r.why; } }
+function ttLap(time, outLap, invalid) {
+  const tt = G.tt, c = G.player, book = TRIALUI.book;
+  if (!outLap && time > 15) {
+    const k = ttKey(tt.kind), a = playerAssists(), T = window.OUTLAP_TOUCH_INPUT, P = window.OUTLAP_PAD, sectors = G.curSectors.slice(), cp = G.curCheckpoints.slice(), was = book.pb(k);
+    const lap = { no: tt.laps.length + 1, time, sectors, ok: !invalid, why: invalid ? tt.lost || 'limits' : null, kind: tt.kind, vs: was ? time - was.ms / 1000 : null };
+    if (!invalid) {
+      let rep = null; if (tt.rec) { recSnap(c, tt.snap[0]); tt.snap[0].dist = G.track.length; tt.rec.sample(time, tt.snap, {}); rep = tt.rec.finish({}); }
+      const r = lap.res = book.submit({ track: tt.cfg.track, len: G.track.length, team: tt.cfg.team, cond: tt.cfg.cond, kind: tt.kind, tyre: c.phys.compound, aids: [a.abs && 'ABS', a.steer && 'steering', G.assists.brakeAssist && 'braking', G.assists.line !== 'off' && 'line'].filter(Boolean).join(', '), input: T && T.active ? 'touch' : P && P.active ? 'pad' : 'keyboard', name: book.name, time, sectors, cp, at: Date.now(), build: TRIALUI.build });
+      if (r && r.pb) { tt.g.pb = rep; if (rep) TRIALUI.saveGhost(k, rep, time); }
+      tt.g.last = rep; tt.g.lastCp = cp;
+      if (r) showBanner(r.pb ? 'PERSONAL BEST  ' + fmtTime(time) + (r.gain != null ? '  (−' + r.gain.toFixed(3) + ')' : '') : fmtTime(time) + '  (+' + lap.vs.toFixed(3) + ')', 2.8, r.pb ? '#a640ff' : '#dfe8ff');
+    }
+    tt.laps.push(lap); const d = $('delta-time'); d.textContent = lap.vs == null ? '--' : (lap.vs >= 0 ? '+' : '') + lap.vs.toFixed(3); d.className = 't-val ' + TRIAL.deltaClass(lap.vs);
+    if (tt.cfg.laps && tt.laps.length >= tt.cfg.laps && tt.endAt == null) tt.endAt = G.simTime + 1.5;
+  }
+  const s0 = G.sectorPB; ttUse('flying'); if (tt.laps.length) G.sectorPB = s0;      // (from here on every lap is a flying one)
+  tt.lost = null; tt.judge.reset(0); ttRecord(); TRIALUI.lost(null); TRIALUI.hud(tt); updateLapPanel();
+}
+// the recorded lap you're racing, at this moment of yours; null = nothing to show
+function ttGhost(at) {
+  const tt = G.tt, c = G.player; if (!tt || tt.cfg.ghost === 'off' || c._outOfGrid || !G.raceStarted || at < 0) return null;
+  const rep = tt.cfg.ghost === 'last' ? tt.g.last || tt.g.pb : tt.g.pb; if (!rep) return null;
+  if (rep !== tt._gr) { tt._gr = rep; tt._gp = new REPLAY.Player(rep); COACHUI._gh.idx = null; }
+  if (at > tt._gp.to) return null; return tt._gp.seek(at).cars[0];
+}
+function ttGhostNext() { const tt = G.tt, o = ['pb', 'last', 'off']; tt.cfg.ghost = o[(o.indexOf(tt.cfg.ghost) + 1) % 3]; ttRef(); TRIALUI.book.settings({ ghost: tt.cfg.ghost }); TRIALUI.hud(tt); showBanner({ pb: 'GHOST: PERSONAL BEST', last: 'GHOST: LAST LAP', off: 'GHOST OFF' }[tt.cfg.ghost], 1.4, '#6fa0ff'); }
+function ttEnd() {
+  const tt = G.tt; if (!tt) return; G.state = 'results'; G.raceStarted = false; hud.classList.remove('active'); banner.style.display = 'none'; lightsEl.style.display = 'none'; G.countdown = null; AUDIO.musicDuck(false); document.body.classList.remove('tt');
+  TRIALUI.results(tt); showScreen('trial'); screens.trial.scrollTop = 0;
+}
+if (HAS_TRIAL) {
+  screens.trial = $('screen-trial'); $('btn-tt-again').addEventListener('click', () => { togglePause(); ttRestart(); }); $('btn-tt-end').addEventListener('click', () => { G.state = 'driving'; ttEnd(); });
+  TRIALUI.init({ start: ttStart, again: () => ttStart(G.tt.cfg), menu: backToMenu, show: showScreen, coach: () => openCoach('trial'), time: fmtTime, swatch: teamSwatch, tracks: TRACKS, teams: TEAMS, team: () => playerDriver().team, name: () => (CM && CM.state && CM.state.profile && CM.state.profile.name) || '', laps: () => COACH.laps.length });
+}
+
 // keep simulation alive when tab is hidden (rendering stays paused)
 let bgLast = performance.now();
 setInterval(() => {
@@ -7923,6 +8046,6 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => radioCall(id, null, t), call: HAS_ENG ? radioCall : null };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 154' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 155' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
 window.OUTLAP_READY = true;      // (index.html shows a message if this line is never reached)
 })();

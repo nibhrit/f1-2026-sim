@@ -113,6 +113,11 @@ The game looks for `music.mp3` in the project root and plays it quietly in the
 background. If the file is missing it falls back to an original procedural
 loop, so the game works fine without it.
 
+## Time Trial
+
+Alone against the clock on any circuit: your ghost, a live delta, a leaderboard
+on your device, dry, damp or wet. Details in `docs/TIME_TRIAL.md`.
+
 ## Race replay
 
 Every race is recorded on your device. Watch it back from the results or from
