@@ -469,6 +469,7 @@ function focusHead(s) {
 // never changed); CR.on says whether Season mode is running for the career.
 const CR = { on: false, me: null, prev: null, warn: '' };
 const HAS_REPLAY = typeof REPLAY !== 'undefined' && typeof REPLAYUI !== 'undefined';
+const HAS_SCEN = typeof SCEN !== 'undefined' && typeof SCENUI !== 'undefined' && typeof TRIAL !== 'undefined';
 const HAS_TRIAL = typeof TRIAL !== 'undefined' && typeof TRIALUI !== 'undefined' && HAS_REPLAY;      // (its ghost is a one-car recording)
 const HAS_CAREER = typeof CAREER !== 'undefined' && typeof CAREERUI !== 'undefined';
 function playerDriver() { return (CR.on && CR.me) || DRIVERS.find(d => d.player) || DRIVERS[0]; }
@@ -647,6 +648,7 @@ window.addEventListener('keydown', e => {
     const names = ['CHASE CAM','COCKPIT CAM','ONBOARD (T-CAM)','BROADCAST CAM'];
     showBanner(names[G.camMode], 1, '#6fa0ff');
   }
+  if (G.scn && G.state === 'driving' && (e.code === 'KeyT' || (e.code === 'KeyP' && !G.scn.race))) { showBanner(e.code === 'KeyT' ? 'NO AUTOPILOT IN A SCENARIO' : 'NO PIT STOPS IN THIS ONE', 1.4, '#6fa0ff'); return; }
   if (e.code === 'KeyT' && G.state === 'driving') {
     G.autopilot = !G.autopilot;
     showBanner(G.autopilot ? 'AUTOPILOT ON' : 'AUTOPILOT OFF', 1.5, '#6fa0ff');
@@ -817,7 +819,7 @@ document.querySelectorAll('#screen-main .btn[data-mode]').forEach(b => {
   b.addEventListener('click', () => {
     const m = b.dataset.mode;
     if (m === 'season') { openSeason(); return; }
-    G.tt = null;
+    G.tt = null; scnDrop();
     G.weekend = (m === 'gp');
     G.mode = G.weekend ? 'practice' : m;
     const label = G.weekend ? 'Full weekend: practice, qualifying, race' : ({ practice: 'Practice', qualify: 'Qualifying', race: 'Race' })[m] || m;
@@ -1158,7 +1160,7 @@ function backToMenu() {
   // that straddle the line, could be halfway down the pit lane)
   if (G.seasonActive && G.mode === 'race' && G.raceStarted && G.player && !G.player.finished) saveRaceSnapshot();
   teardownSession();
-  G.tt = null; document.body.classList.remove('tt'); ttLabels();
+  G.tt = null; document.body.classList.remove('tt'); ttLabels(); scnDrop();
   G.state = 'menu';
   G.weekend = false;
   G.seasonActive = false;
@@ -1183,11 +1185,12 @@ function togglePause() {
     const showEndQ = G.mode === 'qualify' && G.raceStarted && !G.qualiFlag;
     $('btn-endq').classList.toggle('hidden', !showEndQ);
     // a race in progress: offer to stop and take the result as it stands
-    const showEndRace = G.mode === 'race' && G.raceStarted && G.player && !G.player.finished && !G.player.retired;
+    const showEndRace = !G.scn && G.mode === 'race' && G.raceStarted && G.player && !G.player.finished && !G.player.retired;
     $('btn-endrace').classList.toggle('hidden', !showEndRace);
     // BUILD 134: practice / qualifying — stuck or damaged? back to the garage
     $('btn-tt-again').classList.toggle('hidden', !(G.tt && G.raceStarted)); $('btn-tt-end').classList.toggle('hidden', !G.tt);
-    const showRec = !G.tt && (G.mode === 'practice' || G.mode === 'qualify') && G.raceStarted && G.player && !G.player.pitState && !G.qualiFlag;
+    $('btn-scn-quit').classList.toggle('hidden', !G.scn); $('btn-restart2').textContent = G.scn ? 'Restart scenario' : 'Restart session';
+    const showRec = !G.tt && !G.scn && (G.mode === 'practice' || G.mode === 'qualify') && G.raceStarted && G.player && !G.player.pitState && !G.qualiFlag;
     $('btn-recover').classList.toggle('hidden', !showRec);
     syncDiffUI();
     showScreen('pause');
@@ -1204,6 +1207,7 @@ function teardownSession() {
   if (HAS_COACH) { COACH.stop(); COACHUI.clearGhost(scene); COACHUI.clearTip(); }
   if (G.endTimer) { clearTimeout(G.endTimer); G.endTimer = null; }
   if (HAS_REPLAY) recDrop();
+  if (typeof rcClear === 'function') rcClear(G);
   if (G.trackGroup) { scene.remove(G.trackGroup); disposeGroup(G.trackGroup); G.trackGroup = null; }
   G.cars.forEach(c => { scene.remove(c.mesh); disposeGroup(c.mesh); });
   G.cars = [];
@@ -1828,7 +1832,8 @@ function openTrack() {
 
 function startSession() {
   if (G.tt && !(G.mode === 'practice' && !G.weekend && !G.seasonActive)) G.tt = null;      // (a Time Trial is a practice session with its own rules)
-  document.body.classList.toggle('tt', !!G.tt); ttLabels();
+  if (G.scn && (G.tt || G.weekend || G.seasonActive || G.mode !== (G.scn.race ? 'race' : 'practice'))) scnDrop();      // (a scenario is a race, or a few laps alone, set up from its definition)
+  document.body.classList.toggle('tt', !!G.tt); document.body.classList.toggle('scn', !!G.scn); ttLabels();
   teardownSession();
   applyRacePrefs();   // the saved settings — restoreRace() overrides for a resumed race
   // (2.2) the AI's dice for this session; ?aiseed=123 replays the same ones
@@ -1890,10 +1895,11 @@ function startSession() {
   // resuming a season race exactly where it was left
   const snap = G.pendingRaceSnap;
   G.pendingRaceSnap = null;
-  if (HAS_COACH) COACH.start(G.track, G.trackDef.id, { partial: !!(snap && G.mode === 'race') });
+  if (HAS_COACH) COACH.start(G.track, G.trackDef.id, { partial: !!((snap || (G.scn && G.scn.def.start.kind !== 'grid')) && G.mode === 'race') });
   if (snap && G.mode === 'race') { restoreRace(snap); updateLapPanel(); AUDIO.musicDuck(true); lastT = performance.now(); return; }
 
-  if (G.mode === 'race') {
+  if (G.scn && G.scn.race) scnRace();
+  else if (G.mode === 'race') {
     // Grand Prix race length follows the race-distance setting
     G.raceLaps = raceLapsFor(G.trackDef); // one shared distance for every race
     setTyreWearScale(tyreWearScaleFor(G.raceLaps));
@@ -1962,7 +1968,7 @@ function startSession() {
   } else {
     // practice / qualify: player alone
     setTyreWearScale(1);
-    if (G.tt) ttWeather(); else rollWeather();
+    if (G.tt) ttWeather(); else if (G.scn) scnWeather(G.scn.def); else rollWeather();
     const car = makeCar(me, G.track);
     const slot = gridSlot(G.track, 0);
     car.phys.placeAt(slot.x, slot.z, slot.angle);
@@ -1970,6 +1976,7 @@ function startSession() {
     G.player = car;
     car._outOfGrid = true;               // the run to the line isn't a timed lap (BUILD 144)
     if (G.tt) ttBegin();
+    else if (G.scn) scnLaps();
     else if (G.mode === 'qualify') {
       startQualiSim();
       G.qualiTime = QUALI_TIME;
@@ -2464,6 +2471,7 @@ function onPlayerLapComplete() {
   const outLap = !!p._outOfGrid;
   p._outOfGrid = false;
   if (G.tt && !outLap) ttClose();
+  if (G.scn && G.scn.judge && !outLap && !G.scn.judge.close().ok) p.lapInvalid = true;
   const lapTime = outLap ? 0 : G.simTime - p.curLapStart;
   // close out sector 3 (from last sector boundary to the line)
   if (!outLap) finishSector(2, G.simTime - G.sectorEntryTime);
@@ -2489,7 +2497,7 @@ function onPlayerLapComplete() {
       $('best-time').textContent = fmtTime(lapTime);
       G.bestCheckpoints = G.curCheckpoints.slice();
       G.pbLapSectors = G.curSectors.slice(); // this lap's sectors become the green benchmark
-      const newRecord = !G.tt && saveRecord(G.trackDef.id, lapTime);      // (Time Trial has its own book: fresh tyres every lap)
+      const newRecord = !G.tt && !G.scn && saveRecord(G.trackDef.id, lapTime);      // (Time Trial has its own book: fresh tyres every lap)
       if (G.tt) { /* (it says it its own way: ttLap) */ }
       else if (newRecord && G.hadRecord) showBanner('NEW TRACK RECORD  ' + fmtTime(lapTime), 2.6, '#ffd12e');
       else if (p.lapTimes.length > 1) showBanner('NEW BEST LAP  ' + fmtTime(lapTime), 2.2, '#a640ff');
@@ -2501,6 +2509,7 @@ function onPlayerLapComplete() {
   }
   if (HAS_COACH) coachLap(p, lapTime, outLap, invalid);
   if (G.tt) ttLap(lapTime, outLap, invalid);
+  if (G.scn) scnLap(lapTime, outLap, invalid);
   G.curCheckpoints = [];
   // start a fresh lap of sectors and start timing again. BUILD 121: the bars
   // of the lap just completed (S3's colour included) stay up for 4 s before
@@ -3316,6 +3325,7 @@ function endRace() {
   });
   const rows = cls.map(r => r.src._car);
   const winner = rows[0];
+  if (G.scn) { scnEnd(cls); return; }        // (its own result screen; nothing here is a championship or a record)
   if (HAS_REPLAY) recFinish(cls);
   // Sanity check: the car that took the chequered flag first must be the
   // winner unless a time penalty, a disqualification or fewer laps put it
@@ -6494,6 +6504,7 @@ function resolveCollisions() {
         if (closeV > 7 && dmgReady) {
           rear.dmgCd = front.dmgCd = 0.6;   // seconds
           if (HAS_REPLAY) recContact(i, j, closeV);
+          if (G.scn && (cars[i] === G.player || cars[j] === G.player)) G.scn.f.hits++;
           rear.lastImpact = Math.max(rear.lastImpact, closeV);
           front.lastImpact = Math.max(front.lastImpact, closeV);
           if (aiOnly) {
@@ -7342,7 +7353,7 @@ function updateDRS() {
 function checkSessionRecovery() {
   const c = G.player;
   if (!c || G.state !== 'driving' || !(G.mode === 'practice' || G.mode === 'qualify')) return;
-  if (G.tt) return;                            // (Time Trial puts you back at the start instead)
+  if (G.tt || G.scn) return;                   // (Time Trial puts you back at the start instead; in a scenario that's the end of it)
   const p = c.phys;
   if (c.pitState || c.finished) { c._wreckT = null; return; }
   if (c._recoverReq) { c._recoverReq = false; recoverToPits(c, 'BACK TO THE PITS'); return; }
@@ -7499,6 +7510,7 @@ function updateBlueFlags(dt) {
 
 function stepSim(dt) {
   // red flag: the race is frozen until it resumes
+  if (G.scn && G.scn.hold > 0) { scnHold(dt); return; }      // (3, 2, 1 before a rolling start: everything waits)
   if (G.rc && G.rc.mode === 'red' && G.mode === 'race') { checkRetirements(); if (typeof rcRedTick === 'function') rcRedTick(G, dt); return; }
   updateCountdown(dt);
   const started = G.raceStarted;
@@ -7806,8 +7818,9 @@ function stepSim(dt) {
   // stewards: decay contact cooldowns, monitor track limits
   for (const c of G.cars) { if (c.contactCd > 0) c.contactCd -= dt; if (c.phys.dmgCd > 0) c.phys.dmgCd -= dt; }
   checkTrackLimits(dt);
-  if (HAS_REPLAY && started && G.mode === 'race') recStep();
+  if (HAS_REPLAY && started && G.mode === 'race' && !G.scn) recStep();
   if (G.tt && started) ttStep();
+  if (G.scn && started) scnStep(dt);
 }
 
 // ---------- race replay (BUILD 154: replay.js, replayui.js) ----------
@@ -7964,8 +7977,8 @@ function ttRestart(first) {
   const tt = G.tt, c = G.player, p = c.phys, t = G.track, standing = tt.cfg.start === 'standing'; ttUse(standing ? 'standing' : 'flying'); tt.rec = null; tt.judge.live = false; tt.wreck = null; tt.launch = false; tt.lost = null; c.lapInvalid = false; c.limitTimer = 0; c._limitFlagged = false; c.pitState = null; c.pitArmed = false; c._outOfGrid = true;
   p.dead = false; p.dmgWing = p.dmgFloor = p.puncture = 0; p.setTyre(ttCond().tyre); p.tyreTemp = 0.75; p.inPit = false; p.steer = p.throttle = p.brake = 0;
   if (standing) { const s = gridSlot(t, 0); p.placeAt(s.x, s.z, s.angle); }
-  else { const k = ttRunUp(), lat = t._raceLine ? t._raceLine[k] : 0, a = t.posAt(k, lat); p.placeAt(a.x, a.z, Math.atan2(t.tx[k], t.tz[k])); p.trackIdx = k; p._syncProgress(true); p.speed = rcRefProfile(t)[k] * (tt.cfg.cond === 'dry' ? 0.93 : tt.cfg.cond === 'damp' ? 0.82 : 0.72); p.gearN = 8; p._drivetrain(); }
-  p.totalDist = p.lapDist - t.length; p._lastCrossDist = -1e9; p._backPending = 0; p.lap = 0; p.crossedLine = false; if (c._prev) { c._prev.x = p.x; c._prev.z = p.z; c._prev.h = p.heading; }
+  else placeMoving(c, tt.cfg.cond === 'dry' ? 0.93 : tt.cfg.cond === 'damp' ? 0.82 : 0.72);
+  beforeTheLine(c);
   G.curCheckpoints = []; G.curSectors = [null, null, null]; G.curSectorCls = [null, null, null]; G.curSec = 0; G.sectorHold = 0; G.sectorEntryTime = G.simTime; if (typeof clearSectorBars === 'function') clearSectorBars(); $('delta-time').textContent = '--'; $('delta-time').className = 't-val'; c.curLapStart = G.simTime;
   if (HAS_COACH) { COACH.spoil('moved'); COACH.lap({ outLap: true, time: 0 }); COACHUI._gh.idx = null; }
   if (standing) { G.raceStarted = false; G.countdown = { phase: 0, t: first ? 1.2 : 0.3 }; } else { G.raceStarted = true; G.countdown = null; lightsEl.style.display = 'none'; }
@@ -7974,6 +7987,8 @@ function ttRestart(first) {
   if (first) showBanner(standing ? 'STANDING START — THE CLOCK STARTS WITH THE LIGHTS' : 'ROLLING START — THE CLOCK STARTS AT THE LINE', 3);
   TRIALUI.lost(null); TRIALUI.hud(tt); updateLapPanel();
 }
+function placeMoving(c, pace) { const t = G.track, p = c.phys, k = ttRunUp(), a = t.posAt(k, t._raceLine ? t._raceLine[k] : 0); p.placeAt(a.x, a.z, Math.atan2(t.tx[k], t.tz[k])); p.trackIdx = k; p._syncProgress(true); p.speed = rcRefProfile(t)[k] * pace; p.gearN = 8; p._drivetrain(); }
+function beforeTheLine(c) { const p = c.phys; p.totalDist = p.lapDist - G.track.length; p._lastCrossDist = -1e9; p._backPending = 0; p.lap = 0; p.crossedLine = false; if (c._prev) { c._prev.x = p.x; c._prev.z = p.z; c._prev.h = p.heading; } }
 // where a rolling run begins: a straight bit of road 350 to 950 m before the line
 function ttRunUp() {
   const t = G.track; if (t._ttRun != null) return t._ttRun; let best = t.idxAtDist(t.length - 600), score = 1e9;
@@ -8029,6 +8044,116 @@ if (HAS_TRIAL) {
   TRIALUI.init({ start: ttStart, again: () => ttStart(G.tt.cfg), menu: backToMenu, show: showScreen, coach: () => openCoach('trial'), time: fmtTime, swatch: teamSwatch, tracks: TRACKS, teams: TEAMS, team: () => playerDriver().team, name: () => (CM && CM.state && CM.state.profile && CM.state.profile.name) || '', laps: () => COACH.laps.length });
 }
 
+// ---------- Scenarios (BUILD 156: scenarios.js, scenarioui.js) ----------
+// A scenario is a normal race (or a few laps alone) whose starting situation
+// comes from a definition instead of a grid and a dice roll. The cars, AI,
+// tyres, weather, safety car, pit stops and stewards are the race's own. Here:
+// setting that situation up, and telling the objectives what has happened.
+function scnStart(id) {
+  const def = SCEN.get(id), tr = def && TRACKS.find(t => t.id === def.track); if (!tr) return;
+  leaveCareer(); G.tt = null; G.weekend = false; G.seasonActive = false; G.raceType = 'full'; G.gpGrid = null; G.autopilot = false;
+  const was = G.scn ? G.scn.was : playerDriver().id, race = def.start.kind !== 'laps';
+  G.trackDef = tr; G.mode = race ? 'race' : 'practice'; G.scn = { def, race, was, f: null, hold: 0 }; setPlayerDriver(def.seat, true); startSession();
+}
+// leaving: your own driver back in the seat
+function scnDrop() { const s = G.scn; if (!s) return; G.scn = null; document.body.classList.remove('scn'); setPlayerDriver(s.was, true); }
+function scnCtx(def, start) { return { start, pct: aiGapPct(Object.assign({}, driverById(def.seat), { player: true })), name: id => (driverById(id) || { name: id }).name }; }
+function scnWeather(def) {
+  const x = SCEN.WEATHER[def.weather], w = G.weather;
+  Object.assign(w, { wetness: x.wet, target: x.wet, trend: 0, peak: x.peak || 0, raining: !!x.rain, scenario: x.peak ? 'incoming' : x.wet ? 'steady' : 'dry', arriveFrac: x.arrive || 1, arriveLap: x.peak ? Math.max(1, Math.round(x.arrive * G.raceLaps)) : 0, _wxDir: 0, _visWet: 0, _hintRain: false, _hintWet: false, _hintDry: false, hintCd: 0 });
+  w.forecast = forecastText(); setWetness(w.wetness);
+}
+// how much of a tyre is used (0 new, 1 finished), as the distance that takes
+const scnWear = ([comp, used]) => { const cw = COMPOUNDS[comp]; return /^(inter|wet)$/.test(comp) ? 0 : Math.max(0, used || 0) * (cw.grip - 0.90) / cw.wearPerKm; };
+const scnTyre = p => { const cw = COMPOUNDS[p.compound]; p.tyreMul = Math.max(0.90, cw.grip - cw.wearPerKm * p.tyreWearKm); };      // (the tyre gauge reads this before the first metre)
+// the last two minutes of driving up to here, so the gaps on the tower are right from the start
+function scnTimes(c, now, sc) {
+  const t = G.track, L = t.length, prof = rcRefProfile(t), D = c.phys.totalDist; let d = D, at = now; c._td = []; c._tdMax = Math.floor((D + TIMING_OFF) / TIMING_STEP); c._pd = D; c._pt = now; c._tNow = now;
+  for (let i = c._tdMax; i >= 0 && now - at < 120; i--) { const x = i * TIMING_STEP - TIMING_OFF; at -= (d - x) / Math.max(12, prof[t.idxAtDist((((d + x) / 2 % L) + L) % L)] * (sc ? RC_SC_PACE : 0.93)); d = x; c._td[i] = at; }
+}
+// where you are `sec` seconds up (+) or down (−) the road from race distance D
+function scnAlong(D, sec) {
+  const t = G.track, L = t.length, prof = rcRefProfile(t), s = sec < 0 ? -1 : 1; let d = D, left = Math.abs(sec);
+  while (left > 0) { const v = Math.max(14, prof[t.idxAtDist(((d % L) + L) % L)] * 0.93), st = Math.min(4, left * v); d += s * st; left -= st / v; if (st < 4) break; } return d;
+}
+function scnRace() {
+  const S = G.scn, def = S.def, st = def.start, t = G.track, L = t.length, wet = SCEN.WEATHER[def.weather].wet;
+  // (a scenario decides what happens, so nobody's engine fails by chance)
+  G.raceLaps = def.laps; G.incidents = 'off'; setTyreWearScale(tyreWearScaleFor(def.laps)); scnWeather(def);
+  const pace = d => carPace(d, def.track, wet) + 0.105 * (d.skill - 0.93), rows = SCEN.field(def, DRIVERS.slice().sort((a, b) => pace(b) - pace(a)).map(d => d.id)), other = c => ['medium', 'hard', 'soft'].find(x => x !== c);
+  if (st.kind === 'grid') {
+    rows.forEach((r, i) => { const d = driverById(r.id), car = makeCar(d, t), slot = gridSlot(t, i), p = car.phys; p.placeAt(slot.x, slot.z, slot.angle); p.lap = 0; p.totalDist = -(L - t.dist[slot.idx]); p.setTyre(r.tyre[0]); p.tyreWearKm = scnWear(r.tyre); car.pitCompound = other(r.tyre[0]); car._dryMask = dryBit(r.tyre[0]); scnTyre(p); G.cars.push(car); if (d.player) G.player = car; });
+    setupRival(); G.countdown = { phase: 0, t: 1.6 }; G.state = 'driving';
+  } else {
+    // mid-race: the same rebuild that brings back a saved race
+    const sc = st.kind === 'sc', prof = rcRefProfile(t), off = SCEN.offsets(rows), me = rows.findIndex(r => r.me), now = Math.round((st.lap - 1) * L / (0.9 * prof.reduce((a, v) => a + v, 0) / prof.length));
+    const g = pitLaneGeom(t), lead = sc ? (st.lap - 1) * L + g.entryStart - (st.before || 900) : 0, D0 = (st.lap - 1) * L + (st.at || 0), stops = def.laps > 20;
+    const cars = rows.map((r, i) => {
+      const D = sc ? lead - 24 - i * (RC_SC_GAP + 3) : i === me ? D0 : scnAlong(D0, off[i]), ld = ((D % L) + L) % L, k = t.idxAtDist(ld), edge = t.width / 2 - 2.4, a = t.posAt(k, t._raceLine ? Math.max(-edge, Math.min(edge, t._raceLine[k])) : 0), c = r.tyre[0], stopped = !stops || (!r.me && !r.stops);
+      return { id: r.id, x: a.x, z: a.z, heading: Math.atan2(t.tx[k], t.tz[k]), speed: sc ? Math.max(12, prof[k] * RC_SC_PACE) : prof[k] * 0.92, lap: Math.floor(D / L) + 1, totalDist: D, compound: c, wear: scnWear(r.tyre), temp: 0.75, finished: false, finishTime: null, bestLap: null,
+        pitted: stops && stopped, pitted2: stops && stopped, pitPlan: r.me && stops ? [other(c)] : null, pitCompound: other(c), pitLaps: r.me ? null : r.stops ? [r.stops] : [], dryMask: stops && stopped ? 7 : dryBit(c), limitStrikes: 0, collCount: 0, lapStart: now, curLapStart: now };
+    });
+    restoreRace({ raceLaps: def.laps, simTime: now, cars, incidents: 'off', penalties: {}, rc: sc ? { mode: 'scIn', timer: 0, t: 0, scInT: 0, wasSC: true, scCount: 1, bunched: true, bunchMsg: true, unlapMsg: true, unlapDone: true, sc: { d: lead } } : null });
+    banner.style.display = 'none'; G.cars.forEach(c => { const p = c.phys; c._outOfGrid = true; p.throttle = sc ? 0.3 : 1; p.gearN = sc ? 4 : 8; p._drivetrain(); scnTyre(p); scnTimes(c, now, sc); }); S.hold = 3.4;
+  }
+  scnBegin();
+}
+function scnLaps() {
+  const S = G.scn, c = G.player; c.phys.setTyre(S.def.start.tyre[0]); c.phys.tyreTemp = 0.75; placeMoving(c, 0.93); beforeTheLine(c);
+  S.judge = new TRIAL.Judge(G.track.length); S.hold = 3.4; G.raceStarted = true; G.state = 'driving'; scnBegin();
+}
+function scnBegin() {
+  const S = G.scn, c = G.player, pos = S.race ? liveOrder().indexOf(c) + 1 : 1; G.__pitEv = [];
+  S.t0 = G.simTime; S.lap0 = lapsByDist(c); S.end = null; S.T = 0; S.mem = { off: 0, spun: false, pit: false, wear: 0 };
+  S.f = { t: 0, start: pos, pos, of: G.cars.length, order: [], lap: c.phys.lap, done: 0, offs: 0, spins: 0, hits: 0, pens: 0, stops: [], times: [], out: null, status: null };
+  S.run = new SCEN.Run(S.def, scnCtx(S.def, pos)); try { c.view = null; camHead = null; c.mesh.position.set(c.phys.x, G.track.surfaceY(c.phys.x, c.phys.z, c.phys.trackIdx) + 0.05, c.phys.z); c.mesh.rotation.y = c.phys.heading; updateCamera(1); } catch (e) {}
+  scnFacts(); S.run.step(S.f); SCENUI.hud(S.run, true);
+}
+function scnHold(dt) {
+  const S = G.scn, a = Math.ceil(S.hold); S.hold -= dt; const b = Math.ceil(S.hold);
+  if (S.hold <= 0) { banner.style.display = 'none'; AUDIO.beep(880, 0.4, 0.14); showBanner(G.rc && G.rc.sc ? 'SAFETY CAR IN THIS LAP' : 'GO', 1.2, '#2ecc71', true); } else if (b !== a || S.said !== b) { S.said = b; if (b <= 3) { AUDIO.beep(440, 0.15, 0.12); showBanner(String(b), 1.5, '#fff', true); } }
+}
+// what has happened so far, for the objectives
+function scnFacts() {
+  const S = G.scn, f = S.f, c = G.player, o = S.race ? liveOrder() : [c]; f.t = G.simTime - S.t0; f.order = o.map(x => x.driver.id); f.pos = o.indexOf(c) + 1; f.lap = c.phys.lap; f.done = S.race ? Math.max(0, lapsByDist(c) - S.lap0) : f.times.length;
+  f.pens = (G.penalties[c.driver.id] || 0) + (c.driveThrough || c.driveThroughServed ? 20 : 0); f.out = c.retired || c.phys.dead ? c.retireReason || 'Crashed out' : null;
+}
+function scnStep(dt) {
+  const S = G.scn, c = G.player, p = c.phys, t = G.track, f = S.f, m = S.mem; if (S.run.over) return;
+  if (S.judge && !c._outOfGrid) { const why = S.judge.step({ s: p.lapDist, x: p.x, z: p.z, off: Math.abs(t.lateral(p.x, p.z, p.trackIdx)) > t.width / 2 + 1.9, limits: c._limitFlagged, pit: !!c.pitState, dead: p.dead, auto: false }); if (why) { c.lapInvalid = true; showBanner('LAP INVALID — ' + TRIAL.REASONS[why].toUpperCase(), 2.4, '#ff8a85'); } }
+  if (!c.finished && !c.retired) {
+    // all four wheels off the road for a quarter of a second = one trip off it
+    const away = !c.pitState && !pitApproachTarget(c) && Math.abs(t.lateral(p.x, p.z, p.trackIdx)) > t.width / 2 + 1.9; m.off = away ? m.off + dt : Math.min(0, m.off - dt); if (away && m.off >= 0.25 && !m.gone) { m.gone = true; f.offs++; } if (!away && m.off < -0.5) m.gone = false; if (away && m.off < 0) m.off = 0;
+    // pointing the wrong way while still moving = a spin, until it's straight again
+    const dir = t.tx[p.trackIdx] * Math.sin(p.heading) + t.tz[p.trackIdx] * Math.cos(p.heading); if (!m.spun && Math.abs(p.speed) > 3 && dir < -0.2) { m.spun = true; f.spins++; } else if (m.spun && dir > 0.7) m.spun = false;
+    if (c.pitState) { if (!m.pit) { m.pit = true; m.wear = p.tyreWearKm; } } else if (m.pit) { m.pit = false; if (p.tyreWearKm < m.wear + 0.01 && p.tyreWearKm < 1) { f.stops.push({ tyre: p.compound, lap: p.lap }); S.T = 0; } }
+  }
+  S.T -= dt; if (S.T <= 0 || c.finished) {
+    S.T = 0.1; if (!c.finished) scnFacts(); const was = S.run.state, now = S.run.step(f); SCENUI.hud(S.run);
+    if (now === 'lost' && was !== 'lost') showBanner('OBJECTIVE FAILED', 2.4, '#ff8a85', true);
+    if (S.end == null && !c.finished && !c.retired && (S.run.settled || (!S.race && (p.dead || f.times.length >= S.def.laps)))) { S.end = G.simTime + (p.dead ? 1.6 : 2.4); if (now === 'won') showBanner('OBJECTIVE COMPLETE', 2.2, '#2ecc71', true); }
+  }
+  if (S.end != null && G.simTime >= S.end && !c.finished) scnEnd(null);
+}
+function scnLap(time, outLap, invalid) {
+  const S = G.scn; if (S.judge) S.judge.reset(0); if (!outLap && time > 15) { S.f.times.push({ n: S.f.times.length + 1, time, ok: !invalid && !S.run.over }); S.T = 0; }
+}
+// over: classified at the flag (cls), or decided before it
+function scnEnd(cls) {
+  const S = G.scn, c = G.player; if (!S || S.run.over) return; if (G.endTimer) { clearTimeout(G.endTimer); G.endTimer = null; } G.endedRace = true;
+  scnFacts(); const f = S.f; if (cls) { const k = cls.findIndex(r => r.src._car === c); f.pos = k + 1; f.order = cls.map(r => r.src._car.driver.id); f.status = cls[k].status === 'run' ? 'run' : cls[k].status === 'dsq' ? 'dsq' : 'dnf'; f.done = Math.max(0, (cls[k].laps || 0) - S.lap0); if (c.finished) f.t = c.finishTime - S.t0; } else { f.status = c.phys.dead ? 'dnf' : 'run'; f.early = true; }
+  const res = S.run.finish(f); res.gap = cls && cls[0].src._car !== c && f.status === 'run' ? cls.find(r => r.src._car === c).text : null; res.saved = SCENUI.store.submit(res, { at: Date.now(), ai: diffText(G.difficulty) });
+  G.state = 'results'; G.raceStarted = false; hud.classList.remove('active'); banner.style.display = 'none'; lightsEl.style.display = 'none'; G.countdown = null; AUDIO.musicDuck(false); SCENUI.results(res); showScreen('scen'); screens.scen.scrollTop = 0;
+}
+// back to the list from a race: stop it, keep nothing of the attempt
+function scnQuit() { const id = G.scn && G.scn.def.id; backToMenu(); SCENUI.open(id); }
+if (HAS_SCEN) {
+  screens.scen = $('screen-scen'); $('btn-scn-quit').addEventListener('click', scnQuit);
+  SCENUI.init({ start: scnStart, menu: backToMenu, leave: () => { if (G.scn) backToMenu(); }, show: showScreen, coach: () => openCoach('scen'), laps: () => COACH.laps.length, time: fmtTime, swatch: teamSwatch, tracks: TRACKS, teams: TEAMS, driver: id => DRIVERS.find(d => d.id === id), ai: () => diffText(racePrefs.difficulty),
+    // your AI strength as a lap-time gap on that circuit, for target laps
+    ctx: def => { const a = G.trackDef, b = G.difficulty; G.trackDef = TRACKS.find(t => t.id === def.track); G.difficulty = racePrefs.difficulty; const c = scnCtx(def, def.start.pos || 1); G.trackDef = a; G.difficulty = b; return c; } });
+}
+
 // keep simulation alive when tab is hidden (rendering stays paused)
 let bgLast = performance.now();
 setInterval(() => {
@@ -8046,6 +8171,6 @@ G.__scene = scene;   // (race control adds the safety car to it)
 // race control (racecontrol.js) lives outside this closure: its way in
 G.__hooks = { showBanner, stewardMsg, radio, addPenalty, armPit, aiCompoundFor, say: (id, t) => radioCall(id, null, t), call: HAS_ENG ? radioCall : null };
 requestAnimationFrame(frame);
-$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 155' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
+$('loading-note').textContent = 'Ready — select a mode   ·   BUILD 156' + (window.OUTLAP_BETA ? '   ·   ' + window.OUTLAP_BETA + ' BETA' : '');
 window.OUTLAP_READY = true;      // (index.html shows a message if this line is never reached)
 })();

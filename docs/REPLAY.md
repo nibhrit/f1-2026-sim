@@ -1,6 +1,6 @@
 # Race replay and highlights (2.2, BUILD 154)
 
-Every race is recorded. After the flag: **Watch replay** on the results, or later from **Records and statistics, Replays**.
+Every race is recorded. After the flag: **Watch replay** on the results, or later from **Records, Replays**.
 
 | File | What it does |
 |---|---|

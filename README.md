@@ -118,10 +118,16 @@ loop, so the game works fine without it.
 Alone against the clock on any circuit: your ghost, a live delta, a leaderboard
 on your device, dry, damp or wet. Details in `docs/TIME_TRIAL.md`.
 
+## Scenarios
+
+Ten short races with one job to do: defend, attack, survive the rain, time a pit
+stop. Bonus stars, badges, best results on your device. Details in
+`docs/SCENARIOS.md`.
+
 ## Race replay
 
 Every race is recorded on your device. Watch it back from the results or from
-Records and statistics: five cameras, any driver, 0.5x to 4x, and a list of
+Records: five cameras, any driver, 0.5x to 4x, and a list of
 highlights to jump to. Details in `docs/REPLAY.md`.
 
 ## Tech notes

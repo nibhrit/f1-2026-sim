@@ -437,6 +437,13 @@ function rcDrsBlocked(G) {
 
 // ---- HUD: the light panel + your VSC delta ----
 let rcHudKey = null, rcHudEl = null;
+// the session is over (finished, left or restarted): no safety car, no panel. (They used to stay: the panel over
+// the menus, and the car itself as something the next session's traffic drove round.)
+function rcClear(G) {
+  if (G.rc && G.rc.sc) rcScRemove(G);
+  G.rc = { mode: 'green', t: 0, timer: 0, vscCount: 0, scCount: 0, drsOffUntilLap: 0, incidents: [] };
+  const el = typeof document !== 'undefined' && document.getElementById('rc-panel'); if (el) el.style.display = 'none'; rcHudKey = 'off';
+}
 function rcHud(G) {
   if (typeof document === 'undefined') return;
   // (cheap when nothing changed: this runs every physics step)

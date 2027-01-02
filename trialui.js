@@ -13,7 +13,7 @@ const TRIALUI = (function () {
   // ghosts: one recorded lap (about 70 KB) per personal best
   const ghosts = new REPLAY.Store(idb, 'outlap_trial_ghosts' + (window.OUTLAP_BETA ? '_beta' : ''), { keep: 300, bytes: 40e6 });
   let H = null, view = 'setup', sum = null, filter = null;
-  const build = 155;
+  const build = 156;
   const SEG = { cond: [['dry', 'Dry'], ['damp', 'Damp'], ['wet', 'Wet']], start: [['rolling', 'Rolling'], ['standing', 'Standing']], laps: [[0, 'No limit'], [3, '3'], [5, '5'], [10, '10']], ghost: [['pb', 'Personal best'], ['last', 'Last lap'], ['off', 'Off']] };
   const cfg = () => { const s = book.settings(), ok = (k, d) => (SEG[k].some(x => x[0] === s[k]) ? s[k] : d); return { track: H.tracks.some(t => t.id === s.track) ? s.track : H.tracks[0].id, team: H.teams[s.team] ? s.team : H.team(), cond: ok('cond', 'dry'), start: ok('start', 'rolling'), laps: ok('laps', 0), ghost: ok('ghost', 'pb') }; };
   const kindOf = c => (c.start === 'standing' ? 'standing' : 'flying');
